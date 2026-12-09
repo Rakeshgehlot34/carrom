@@ -9,6 +9,7 @@ import 'package:carrom_game/core/settings.dart';
 import 'package:carrom_game/core/theme.dart';
 import 'package:carrom_game/game/logic/rules_engine.dart';
 import 'package:carrom_game/game/logic/turn_manager.dart';
+import 'package:carrom_game/ui/challenges_screen.dart';
 import 'package:carrom_game/ui/game_screen.dart';
 import 'package:carrom_game/ui/leaderboard_screen.dart';
 import 'package:carrom_game/ui/profile_screen.dart';
@@ -102,50 +103,68 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
+  void _openChallenges() {
+    Navigator.of(context).push(
+      _smoothRoute(const ChallengesScreen()),
+    );
+  }
+
   Future<void> _openPlayerSetupAndStart() async {
     final settings = ref.read(settingsProvider);
-    final chosenMode = await showDialog<GameMode>(
+    final chosen = await showDialog<_MatchSetupResult>(
       context: context,
       builder: (dialogCtx) => _PlayerSetupDialog(
         initialGameMode: settings.preferredGameMode,
+        initialDifficulty: settings.preferredComputerDifficulty,
+        initialRuleset: settings.preferredRuleset,
+        initialFormat: settings.preferredMatchFormat,
+        initialP2ColorIndex: settings.player2AvatarColorIndex,
         initialPlayer1Name: settings.player1Name,
         initialPlayer2Name: settings.player2Name,
         initialTeam1PartnerName: settings.team1PartnerName,
         initialTeam2Player1Name: settings.team2Player1Name,
         initialTeam2Player2Name: settings.team2Player2Name,
         equippedTrophy: settings.equippedProfileIcon,
-        onConfirm: (
-          selectedMode,
-          p1Name,
-          p2Name,
-          t1PartnerName,
-          t2P1Name,
-          t2P2Name,
-        ) {
+        onConfirm: (result) {
           final notifier = ref.read(settingsProvider.notifier);
-          notifier.setPreferredGameMode(selectedMode);
-          notifier.setPlayer1Name(p1Name);
-          if (selectedMode == GameMode.twoPlayer) {
-            notifier.setPlayer2Name(p2Name);
-          } else if (selectedMode == GameMode.team) {
-            notifier.setTeam1PartnerName(t1PartnerName);
-            notifier.setTeam2Player1Name(t2P1Name);
-            notifier.setTeam2Player2Name(t2P2Name);
+          notifier.setPreferredGameMode(result.mode);
+          notifier.setPreferredComputerDifficulty(result.difficulty);
+          notifier.setPreferredRuleset(result.ruleset);
+          notifier.setPreferredMatchFormat(result.format);
+          notifier.setPlayer2AvatarColorIndex(result.p2ColorIndex);
+          notifier.setPlayer1Name(result.p1Name);
+          if (result.mode == GameMode.twoPlayer) {
+            notifier.setPlayer2Name(result.p2Name);
+          } else if (result.mode == GameMode.team) {
+            notifier.setTeam1PartnerName(result.t1PartnerName);
+            notifier.setTeam2Player1Name(result.t2P1Name);
+            notifier.setTeam2Player2Name(result.t2P2Name);
           }
-          Navigator.of(dialogCtx).pop(selectedMode);
+          Navigator.of(dialogCtx).pop(result);
         },
       ),
     );
 
-    if (chosenMode != null && mounted) {
+    if (chosen != null && mounted) {
       ref.read(turnManagerProvider.notifier).resetMatch(
             swapColorsAndBreaker: false,
-            gameMode: chosenMode,
+            gameMode: chosen.mode,
+            ruleset: chosen.ruleset,
+            matchFormat: chosen.format,
+            computerDifficulty: chosen.difficulty,
           );
       Navigator.of(context).push(
         _smoothRoute(const GameScreen()),
       );
     }
+  }
+
+  void _resumeSavedMatch(SavedMatchSnapshot snapshot) {
+    _triggerLightHaptic();
+    ref.read(turnManagerProvider.notifier).resumeSavedMatch(snapshot);
+    Navigator.of(context).push(
+      _smoothRoute(const GameScreen()),
+    );
   }
 
   PageRoute<void> _smoothRoute(Widget page) {
@@ -175,6 +194,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
+    final savedMatch = settings.savedMatch;
 
     return PopScope(
       canPop: false,
@@ -284,6 +304,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
+                                      if (savedMatch != null) ...[
+                                        _ResumeMatchCard(
+                                          snapshot: savedMatch,
+                                          onResume: () =>
+                                              _resumeSavedMatch(savedMatch),
+                                          onDiscard: () {
+                                            _triggerLightHaptic();
+                                            ref
+                                                .read(settingsProvider.notifier)
+                                                .clearSavedMatchSnapshot();
+                                          },
+                                        ),
+                                        const SizedBox(
+                                          height: GameConstants.space8 + 2,
+                                        ),
+                                      ],
                                       MenuButton(
                                         key: const ValueKey<String>(
                                           'home_start_game_btn',
@@ -310,6 +346,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                             ? GameConstants.menuSmallButtonHeightDp
                                             : GameConstants.menuSecondaryButtonHeightDp,
                                         onPressed: _openLeaderboard,
+                                      ),
+                                      const SizedBox(height: GameConstants.space8 + 2),
+                                      MenuButton(
+                                        key: const ValueKey<String>(
+                                          'home_challenges_btn',
+                                        ),
+                                        label: 'Practice Drills',
+                                        icon: Icons.track_changes_rounded,
+                                        trailingBadge:
+                                            '${settings.totalChallengeStars}/18 ★',
+                                        semanticLabel: 'Practice Drills',
+                                        height: compact
+                                            ? 48.0
+                                            : GameConstants.menuSmallButtonHeightDp,
+                                        onPressed: _openChallenges,
                                       ),
                                     ],
                                   ),
@@ -727,9 +778,147 @@ class _PopoverNavTile extends StatelessWidget {
   }
 }
 
+class _MatchSetupResult {
+  const _MatchSetupResult({
+    required this.mode,
+    required this.difficulty,
+    required this.ruleset,
+    required this.format,
+    required this.p2ColorIndex,
+    required this.p1Name,
+    required this.p2Name,
+    required this.t1PartnerName,
+    required this.t2P1Name,
+    required this.t2P2Name,
+  });
+
+  final GameMode mode;
+  final ComputerDifficulty difficulty;
+  final CarromRuleset ruleset;
+  final MatchFormat format;
+  final int p2ColorIndex;
+  final String p1Name;
+  final String p2Name;
+  final String t1PartnerName;
+  final String t2P1Name;
+  final String t2P2Name;
+}
+
+class _ResumeMatchCard extends StatelessWidget {
+  const _ResumeMatchCard({
+    required this.snapshot,
+    required this.onResume,
+    required this.onDiscard,
+  });
+
+  final SavedMatchSnapshot snapshot;
+  final VoidCallback onResume;
+  final VoidCallback onDiscard;
+
+  @override
+  Widget build(BuildContext context) {
+    final gs = snapshot.gameState;
+    final modeText = switch (snapshot.gameMode) {
+      GameMode.vsComputer => 'vs CPU (${snapshot.computerDifficulty.name})',
+      GameMode.team => 'Team 2v2',
+      GameMode.twoPlayer => '2 Players',
+    };
+
+    return Container(
+      key: const ValueKey<String>('home_resume_match_card'),
+      decoration: BoxDecoration(
+        color: AppTheme.hudSurfaceActive,
+        borderRadius: BorderRadius.circular(GameConstants.menuButtonRadiusDp),
+        border: Border.all(
+          color: AppTheme.validGlow.withValues(alpha: 0.72),
+          width: 1.3,
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: onResume,
+              borderRadius: BorderRadius.circular(
+                GameConstants.menuButtonRadiusDp,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: GameConstants.space12,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppTheme.validGlow.withValues(alpha: 0.16),
+                      ),
+                      child: const Icon(
+                        Icons.play_circle_fill_rounded,
+                        color: AppTheme.validGlow,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'Resume Saved Match',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: AppTheme.validGlow,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            '$modeText • ${gs.player1Score}–${gs.player2Score}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: AppTheme.textSecondary,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey<String>('home_discard_resume_btn'),
+            tooltip: 'Discard saved match',
+            onPressed: onDiscard,
+            icon: const Icon(
+              Icons.close_rounded,
+              color: AppTheme.textSecondary,
+              size: 18,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _PlayerSetupDialog extends StatefulWidget {
   const _PlayerSetupDialog({
     required this.initialGameMode,
+    required this.initialDifficulty,
+    required this.initialRuleset,
+    required this.initialFormat,
+    required this.initialP2ColorIndex,
     required this.initialPlayer1Name,
     required this.initialPlayer2Name,
     required this.initialTeam1PartnerName,
@@ -740,20 +929,17 @@ class _PlayerSetupDialog extends StatefulWidget {
   });
 
   final GameMode initialGameMode;
+  final ComputerDifficulty initialDifficulty;
+  final CarromRuleset initialRuleset;
+  final MatchFormat initialFormat;
+  final int initialP2ColorIndex;
   final String initialPlayer1Name;
   final String initialPlayer2Name;
   final String initialTeam1PartnerName;
   final String initialTeam2Player1Name;
   final String initialTeam2Player2Name;
   final ProfileTrophy equippedTrophy;
-  final void Function(
-    GameMode mode,
-    String p1Name,
-    String p2Name,
-    String t1PartnerName,
-    String t2P1Name,
-    String t2P2Name,
-  ) onConfirm;
+  final void Function(_MatchSetupResult result) onConfirm;
 
   @override
   State<_PlayerSetupDialog> createState() => _PlayerSetupDialogState();
@@ -761,6 +947,10 @@ class _PlayerSetupDialog extends StatefulWidget {
 
 class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
   late GameMode _selectedMode;
+  late ComputerDifficulty _selectedDifficulty;
+  late CarromRuleset _selectedRuleset;
+  late MatchFormat _selectedFormat;
+  late int _selectedP2ColorIdx;
   late final TextEditingController _p1Controller;
   late final TextEditingController _p2Controller;
   late final TextEditingController _t1PartnerController;
@@ -772,6 +962,10 @@ class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
   void initState() {
     super.initState();
     _selectedMode = widget.initialGameMode;
+    _selectedDifficulty = widget.initialDifficulty;
+    _selectedRuleset = widget.initialRuleset;
+    _selectedFormat = widget.initialFormat;
+    _selectedP2ColorIdx = widget.initialP2ColorIndex;
     _p1Controller = TextEditingController(text: widget.initialPlayer1Name);
     _p2Controller = TextEditingController(text: widget.initialPlayer2Name);
     _t1PartnerController = TextEditingController(
@@ -870,13 +1064,27 @@ class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
         }
     }
 
-    widget.onConfirm(_selectedMode, p1, p2, t1Partner, t2P1, t2P2);
+    widget.onConfirm(
+      _MatchSetupResult(
+        mode: _selectedMode,
+        difficulty: _selectedDifficulty,
+        ruleset: _selectedRuleset,
+        format: _selectedFormat,
+        p2ColorIndex: _selectedP2ColorIdx,
+        p1Name: p1,
+        p2Name: p2,
+        t1PartnerName: t1Partner,
+        t2P1Name: t2P1,
+        t2P2Name: t2P2,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final isComputer = _selectedMode == GameMode.vsComputer;
     final isTeam = _selectedMode == GameMode.team;
+    final p2CustomColor = ProfileColorPresets.colorAt(_selectedP2ColorIdx);
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -885,9 +1093,17 @@ class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
         vertical: GameConstants.space16,
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 372),
+        constraints: BoxConstraints(
+          maxWidth: 372,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.90,
+        ),
         child: Container(
-          padding: const EdgeInsets.all(GameConstants.space24 - 4),
+          padding: const EdgeInsets.fromLTRB(
+            GameConstants.space16 + 2,
+            GameConstants.space16,
+            GameConstants.space16 + 2,
+            GameConstants.space12,
+          ),
           decoration: BoxDecoration(
             color: AppTheme.hudSurface,
             borderRadius: BorderRadius.circular(20),
@@ -896,12 +1112,17 @@ class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
               width: 1.5,
             ),
           ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
                   children: [
                     ProfileAvatarBadge(
                       trophy: widget.equippedTrophy,
@@ -976,6 +1197,120 @@ class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
                   ],
                 ),
                 const SizedBox(height: GameConstants.space12),
+                if (isComputer) ...[
+                  const Text(
+                    'CPU Difficulty',
+                    style: TextStyle(
+                      color: AppTheme.strikerRim,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _SetupChoicePill(
+                          key: const ValueKey<String>('cpu_diff_easy'),
+                          label: 'Easy',
+                          selected:
+                              _selectedDifficulty == ComputerDifficulty.easy,
+                          accent: AppTheme.validGlow,
+                          onTap: () => setState(
+                            () => _selectedDifficulty = ComputerDifficulty.easy,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: _SetupChoicePill(
+                          key: const ValueKey<String>('cpu_diff_medium'),
+                          label: 'Medium',
+                          selected:
+                              _selectedDifficulty == ComputerDifficulty.medium,
+                          accent: AppTheme.strikerRim,
+                          onTap: () => setState(
+                            () => _selectedDifficulty = ComputerDifficulty.medium,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: _SetupChoicePill(
+                          key: const ValueKey<String>('cpu_diff_pro'),
+                          label: 'Pro',
+                          selected:
+                              _selectedDifficulty == ComputerDifficulty.pro,
+                          accent: AppTheme.queenGold,
+                          onTap: () => setState(
+                            () => _selectedDifficulty = ComputerDifficulty.pro,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: GameConstants.space12),
+                ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: _SetupChoicePill(
+                        key: const ValueKey<String>('setup_ruleset_freestyle'),
+                        label: 'Freestyle Pts',
+                        selected:
+                            _selectedRuleset == CarromRuleset.freestylePoints,
+                        accent: AppTheme.queenGold,
+                        onTap: () => setState(
+                          () =>
+                              _selectedRuleset = CarromRuleset.freestylePoints,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: _SetupChoicePill(
+                        key: const ValueKey<String>('setup_ruleset_classic'),
+                        label: 'Classic B&W',
+                        selected:
+                            _selectedRuleset == CarromRuleset.classicBlackWhite,
+                        accent: AppTheme.player2Accent,
+                        onTap: () => setState(
+                          () => _selectedRuleset =
+                              CarromRuleset.classicBlackWhite,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _SetupChoicePill(
+                        key: const ValueKey<String>('setup_format_single'),
+                        label: 'Single Match',
+                        selected: _selectedFormat == MatchFormat.singleMatch,
+                        accent: AppTheme.player1Accent,
+                        onTap: () => setState(
+                          () => _selectedFormat = MatchFormat.singleMatch,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: _SetupChoicePill(
+                        key: const ValueKey<String>('setup_format_bo3'),
+                        label: 'Best of 3',
+                        selected: _selectedFormat == MatchFormat.bestOfThree,
+                        accent: AppTheme.queenGold,
+                        onTap: () => setState(
+                          () => _selectedFormat = MatchFormat.bestOfThree,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: GameConstants.space12),
                 if (isTeam) ...[
                   _TeamGroupCard(
                     title: 'Team 1 • White (Side 1)',
@@ -1015,7 +1350,7 @@ class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
                   const SizedBox(height: GameConstants.space8 + 2),
                   _TeamGroupCard(
                     title: 'Team 2 • Black (Side 2)',
-                    accent: AppTheme.player2Accent,
+                    accent: p2CustomColor,
                     children: [
                       Row(
                         children: [
@@ -1026,7 +1361,7 @@ class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
                               ),
                               label: 'Turn 2 • Player',
                               controller: _t2P1Controller,
-                              accent: AppTheme.player2Accent,
+                              accent: p2CustomColor,
                               textInputAction: TextInputAction.next,
                               onChanged: (_) => _clearValidation(),
                             ),
@@ -1039,7 +1374,7 @@ class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
                               ),
                               label: 'Turn 4 • Partner',
                               controller: _t2P2Controller,
-                              accent: AppTheme.player2Accent,
+                              accent: p2CustomColor,
                               textInputAction: TextInputAction.done,
                               onChanged: (_) => _clearValidation(),
                             ),
@@ -1171,58 +1506,165 @@ class _PlayerSetupDialogState extends State<_PlayerSetupDialog> {
                       fieldKey: const ValueKey<String>('setup_p2_field'),
                       label: 'Player 2 (Black • Real Player)',
                       controller: _p2Controller,
-                      accent: AppTheme.player2Accent,
-                      labelColor: AppTheme.player2Accent,
+                      accent: p2CustomColor,
+                      labelColor: p2CustomColor,
                       textInputAction: TextInputAction.done,
                       onChanged: (_) => _clearValidation(),
                     ),
                 ],
-                if (_validationError != null) ...[
-                  const SizedBox(height: GameConstants.space12),
-                  Container(
-                    key: const ValueKey<String>('setup_validation_error'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: GameConstants.space12,
-                      vertical: GameConstants.space8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppTheme.foulRed.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: AppTheme.foulRed.withValues(alpha: 0.7),
+                const SizedBox(height: GameConstants.space8 + 2),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        isTeam ? 'Team 2 Color' : 'Opponent Color',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppTheme.textSecondary,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                    child: Text(
-                      _validationError!,
-                      style: const TextStyle(
-                        color: AppTheme.foulRed,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                    const SizedBox(width: 8),
+                    for (var i = 0; i < ProfileColorPresets.swatches.length; i++) ...[
+                      GestureDetector(
+                        key: ValueKey<String>('setup_p2_color_$i'),
+                        onTap: () => setState(() => _selectedP2ColorIdx = i),
+                        child: Container(
+                          width: 22,
+                          height: 22,
+                          margin: EdgeInsets.only(left: i == 0 ? 0 : 5),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: ProfileColorPresets.swatches[i],
+                            border: Border.all(
+                              color: _selectedP2ColorIdx == i
+                                  ? Colors.white
+                                  : Colors.transparent,
+                              width: 2.0,
+                            ),
+                          ),
+                          child: _selectedP2ColorIdx == i
+                              ? const Icon(
+                                  Icons.check_rounded,
+                                  size: 12,
+                                  color: Colors.black87,
+                                )
+                              : null,
+                        ),
                       ),
+                    ],
+                  ],
+                ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_validationError != null) ...[
+                const SizedBox(height: GameConstants.space8),
+                Container(
+                  key: const ValueKey<String>('setup_validation_error'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: GameConstants.space12,
+                    vertical: GameConstants.space8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.foulRed.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AppTheme.foulRed.withValues(alpha: 0.7),
                     ),
                   ),
-                ],
-                const SizedBox(height: GameConstants.space16),
-                MenuButton(
-                  key: const ValueKey<String>('setup_play_direct_btn'),
-                  label: 'Play Match',
-                  icon: Icons.play_arrow_rounded,
-                  isPrimary: true,
-                  height: GameConstants.menuSmallButtonHeightDp,
-                  onPressed: _validateAndConfirm,
-                ),
-                const SizedBox(height: GameConstants.space8),
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text(
-                    'Cancel',
-                    style: TextStyle(
-                      color: AppTheme.textSecondary,
+                  child: Text(
+                    _validationError!,
+                    style: const TextStyle(
+                      color: AppTheme.foulRed,
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
               ],
+              const SizedBox(height: GameConstants.space12),
+              Row(
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text(
+                      'Cancel',
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: GameConstants.space8),
+                  Expanded(
+                    child: MenuButton(
+                      key: const ValueKey<String>('setup_play_direct_btn'),
+                      label: 'Play Match',
+                      icon: Icons.play_arrow_rounded,
+                      isPrimary: true,
+                      height: GameConstants.menuSmallButtonHeightDp,
+                      onPressed: _validateAndConfirm,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SetupChoicePill extends StatelessWidget {
+  const _SetupChoicePill({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected
+          ? accent.withValues(alpha: 0.18)
+          : AppTheme.backgroundDark,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(
+          color: selected ? accent : AppTheme.hudBorder,
+          width: selected ? 1.4 : 1.0,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  color: selected ? accent : AppTheme.textSecondary,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
             ),
           ),
         ),

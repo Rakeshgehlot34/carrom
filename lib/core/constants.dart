@@ -195,6 +195,14 @@ class GameConstants {
   static const int blackCoinPoints = 10;
   static const int queenPoints = 50;
 
+  /// Classic Black & White ruleset scoring table.
+  static const int classicCoinPoints = 1;
+  static const int classicQueenPoints = 3;
+  static const int classicFoulFlatPenalty = 1;
+
+  /// Rounds required to clinch a Best-of-3 series.
+  static const int bestOfThreeRoundsToWin = 2;
+
   /// Flat penalty deducted on foul when the player has no pocketed own coin.
   static const int foulFlatPenalty = 10;
 
@@ -222,6 +230,10 @@ class GameConstants {
 
   static const double computerSlideDurationSeconds = 0.55;
   static const double computerAimDurationSeconds = 0.55;
+
+  /// Easy CPU imperfection envelopes around the nominal geometric shot.
+  static const double easyAiAngleJitterRad = 0.085;
+  static const double easyAiPowerJitter = 0.14;
 
   static const bool defaultSoundEnabled = true;
   static const bool defaultVibrationEnabled = true;
@@ -298,6 +310,21 @@ class GameConstants {
   static const int turnBannerDurationMs = 1200;
   static const int turnBannerFadeDurationMs = 300;
   static const int scoreCountDurationMs = 280;
+
+  /// Duration of the coin/striker pocket suction & fade animation (seconds).
+  static const double pocketDropAnimSeconds = 0.16;
+
+  /// Duration of floating score/foul text popups rising over a pocket (seconds).
+  static const double floatingPopupDurationSeconds = 0.78;
+
+  /// Bottom-edge comfort: fraction of board bottom edge triggering extra pull assist.
+  static const double edgeAimBoostZoneRatio = 0.22;
+
+  /// Extra world-unit pull boost granted when dragging near the tight bottom edge.
+  static const double edgeAimMaxPullBonusWorld = 0.95;
+
+  /// Default opt-in setting for bottom-edge aim comfort & side fine-power slider.
+  static const bool defaultCompactEdgeAimAssist = true;
 
   /// Minimum readable font size across HUD labels (sp).
   static const double minHudTextSize = 14.0;

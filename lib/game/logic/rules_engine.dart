@@ -42,6 +42,7 @@ class GameOverResult {
     required this.player2Score,
     required this.clearedColor,
     required this.queenOwner,
+    this.ruleset = CarromRuleset.freestylePoints,
   });
 
   final PlayerId? winner;
@@ -50,6 +51,42 @@ class GameOverResult {
   final int player2Score;
   final CoinType clearedColor;
   final PlayerId? queenOwner;
+  final CarromRuleset ruleset;
+
+  Map<String, dynamic> toJson() => {
+        'winner': winner?.name,
+        'isDraw': isDraw,
+        'player1Score': player1Score,
+        'player2Score': player2Score,
+        'clearedColor': clearedColor.name,
+        'queenOwner': queenOwner?.name,
+        'ruleset': ruleset.name,
+      };
+
+  factory GameOverResult.fromJson(Map<String, dynamic> json) {
+    return GameOverResult(
+      winner: _enumByNameOrNull(PlayerId.values, json['winner'] as String?),
+      isDraw: json['isDraw'] as bool? ?? false,
+      player1Score: (json['player1Score'] as num?)?.toInt() ?? 0,
+      player2Score: (json['player2Score'] as num?)?.toInt() ?? 0,
+      clearedColor: _enumByNameOrNull(
+              CoinType.values, json['clearedColor'] as String?) ??
+          CoinType.white,
+      queenOwner:
+          _enumByNameOrNull(PlayerId.values, json['queenOwner'] as String?),
+      ruleset:
+          _enumByNameOrNull(CarromRuleset.values, json['ruleset'] as String?) ??
+              CarromRuleset.freestylePoints,
+    );
+  }
+}
+
+T? _enumByNameOrNull<T extends Enum>(List<T> values, String? name) {
+  if (name == null) return null;
+  for (final v in values) {
+    if (v.name == name) return v;
+  }
+  return null;
 }
 
 /// Input facts collected by the game physics loop when all pieces settle.
@@ -88,6 +125,7 @@ class GameState {
     this.breaker = PlayerId.player1,
     this.player1Color = CoinType.white,
     this.player2Color = CoinType.black,
+    this.ruleset = CarromRuleset.freestylePoints,
     this.player1Score = 0,
     this.player2Score = 0,
     List<CoinType> player1PocketedCoins = const [],
@@ -100,6 +138,10 @@ class GameState {
     this.player2ConsecutiveTimeouts = 0,
     this.player1MemberIndex = 0,
     this.player2MemberIndex = 0,
+    this.player1Shots = 0,
+    this.player2Shots = 0,
+    this.player1Fouls = 0,
+    this.player2Fouls = 0,
     this.matchNumber = 1,
     this.gameOver,
   })  : player1PocketedCoins = List.unmodifiable(player1PocketedCoins),
@@ -109,6 +151,7 @@ class GameState {
   final PlayerId breaker;
   final CoinType player1Color;
   final CoinType player2Color;
+  final CarromRuleset ruleset;
   final int player1Score;
   final int player2Score;
   final List<CoinType> player1PocketedCoins;
@@ -124,10 +167,26 @@ class GameState {
   final int player1MemberIndex;
   final int player2MemberIndex;
 
+  /// Per-side match breakdown counters.
+  final int player1Shots;
+  final int player2Shots;
+  final int player1Fouls;
+  final int player2Fouls;
+
   final int matchNumber;
   final GameOverResult? gameOver;
 
   bool get isGameOver => gameOver != null;
+
+  int shotsOf(PlayerId player) =>
+      player == PlayerId.player1 ? player1Shots : player2Shots;
+
+  int foulsOf(PlayerId player) =>
+      player == PlayerId.player1 ? player1Fouls : player2Fouls;
+
+  int pointsForCoin(CoinType coin) => RulesEngine.coinPoints(ruleset, coin);
+
+  int get queenPointsBonus => RulesEngine.queenPoints(ruleset);
 
   int memberIndexOf(PlayerId player) =>
       player == PlayerId.player1 ? player1MemberIndex : player2MemberIndex;
@@ -171,6 +230,7 @@ class GameState {
       breaker: nextBreaker,
       player1Color: player2Color,
       player2Color: player1Color,
+      ruleset: ruleset,
       matchNumber: matchNumber + 1,
     );
   }
@@ -180,6 +240,7 @@ class GameState {
     PlayerId? breaker,
     CoinType? player1Color,
     CoinType? player2Color,
+    CarromRuleset? ruleset,
     int? player1Score,
     int? player2Score,
     List<CoinType>? player1PocketedCoins,
@@ -193,6 +254,10 @@ class GameState {
     int? player2ConsecutiveTimeouts,
     int? player1MemberIndex,
     int? player2MemberIndex,
+    int? player1Shots,
+    int? player2Shots,
+    int? player1Fouls,
+    int? player2Fouls,
     int? matchNumber,
     GameOverResult? gameOver,
     bool clearGameOver = false,
@@ -202,6 +267,7 @@ class GameState {
       breaker: breaker ?? this.breaker,
       player1Color: player1Color ?? this.player1Color,
       player2Color: player2Color ?? this.player2Color,
+      ruleset: ruleset ?? this.ruleset,
       player1Score: player1Score ?? this.player1Score,
       player2Score: player2Score ?? this.player2Score,
       player1PocketedCoins: player1PocketedCoins ?? this.player1PocketedCoins,
@@ -216,8 +282,96 @@ class GameState {
           player2ConsecutiveTimeouts ?? this.player2ConsecutiveTimeouts,
       player1MemberIndex: player1MemberIndex ?? this.player1MemberIndex,
       player2MemberIndex: player2MemberIndex ?? this.player2MemberIndex,
+      player1Shots: player1Shots ?? this.player1Shots,
+      player2Shots: player2Shots ?? this.player2Shots,
+      player1Fouls: player1Fouls ?? this.player1Fouls,
+      player2Fouls: player2Fouls ?? this.player2Fouls,
       matchNumber: matchNumber ?? this.matchNumber,
       gameOver: clearGameOver ? null : (gameOver ?? this.gameOver),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'currentPlayer': currentPlayer.name,
+        'breaker': breaker.name,
+        'player1Color': player1Color.name,
+        'player2Color': player2Color.name,
+        'ruleset': ruleset.name,
+        'player1Score': player1Score,
+        'player2Score': player2Score,
+        'player1PocketedCoins':
+            player1PocketedCoins.map((c) => c.name).toList(),
+        'player2PocketedCoins':
+            player2PocketedCoins.map((c) => c.name).toList(),
+        'remainingWhite': remainingWhite,
+        'remainingBlack': remainingBlack,
+        'queenStatus': queenStatus.name,
+        'queenOwner': queenOwner?.name,
+        'player1ConsecutiveTimeouts': player1ConsecutiveTimeouts,
+        'player2ConsecutiveTimeouts': player2ConsecutiveTimeouts,
+        'player1MemberIndex': player1MemberIndex,
+        'player2MemberIndex': player2MemberIndex,
+        'player1Shots': player1Shots,
+        'player2Shots': player2Shots,
+        'player1Fouls': player1Fouls,
+        'player2Fouls': player2Fouls,
+        'matchNumber': matchNumber,
+        'gameOver': gameOver?.toJson(),
+      };
+
+  factory GameState.fromJson(Map<String, dynamic> json) {
+    List<CoinType> decodeCoins(dynamic raw) {
+      if (raw is! List) return const [];
+      return raw
+          .map((item) => _enumByNameOrNull(CoinType.values, item as String?))
+          .whereType<CoinType>()
+          .toList();
+    }
+
+    final rawGameOver = json['gameOver'];
+    return GameState(
+      currentPlayer: _enumByNameOrNull(
+              PlayerId.values, json['currentPlayer'] as String?) ??
+          PlayerId.player1,
+      breaker:
+          _enumByNameOrNull(PlayerId.values, json['breaker'] as String?) ??
+              PlayerId.player1,
+      player1Color:
+          _enumByNameOrNull(CoinType.values, json['player1Color'] as String?) ??
+              CoinType.white,
+      player2Color:
+          _enumByNameOrNull(CoinType.values, json['player2Color'] as String?) ??
+              CoinType.black,
+      ruleset:
+          _enumByNameOrNull(CarromRuleset.values, json['ruleset'] as String?) ??
+              CarromRuleset.freestylePoints,
+      player1Score: (json['player1Score'] as num?)?.toInt() ?? 0,
+      player2Score: (json['player2Score'] as num?)?.toInt() ?? 0,
+      player1PocketedCoins: decodeCoins(json['player1PocketedCoins']),
+      player2PocketedCoins: decodeCoins(json['player2PocketedCoins']),
+      remainingWhite: (json['remainingWhite'] as num?)?.toInt() ??
+          GameConstants.totalWhiteCoins,
+      remainingBlack: (json['remainingBlack'] as num?)?.toInt() ??
+          GameConstants.totalBlackCoins,
+      queenStatus: _enumByNameOrNull(
+              QueenStatus.values, json['queenStatus'] as String?) ??
+          QueenStatus.onBoard,
+      queenOwner:
+          _enumByNameOrNull(PlayerId.values, json['queenOwner'] as String?),
+      player1ConsecutiveTimeouts:
+          (json['player1ConsecutiveTimeouts'] as num?)?.toInt() ?? 0,
+      player2ConsecutiveTimeouts:
+          (json['player2ConsecutiveTimeouts'] as num?)?.toInt() ?? 0,
+      player1MemberIndex: (json['player1MemberIndex'] as num?)?.toInt() ?? 0,
+      player2MemberIndex: (json['player2MemberIndex'] as num?)?.toInt() ?? 0,
+      player1Shots: (json['player1Shots'] as num?)?.toInt() ?? 0,
+      player2Shots: (json['player2Shots'] as num?)?.toInt() ?? 0,
+      player1Fouls: (json['player1Fouls'] as num?)?.toInt() ?? 0,
+      player2Fouls: (json['player2Fouls'] as num?)?.toInt() ?? 0,
+      matchNumber: (json['matchNumber'] as num?)?.toInt() ?? 1,
+      gameOver: rawGameOver is Map<String, dynamic>
+          ? GameOverResult.fromJson(rawGameOver)
+          : null,
     );
   }
 
@@ -229,6 +383,7 @@ class GameState {
           breaker == other.breaker &&
           player1Color == other.player1Color &&
           player2Color == other.player2Color &&
+          ruleset == other.ruleset &&
           player1Score == other.player1Score &&
           player2Score == other.player2Score &&
           _listEquals(player1PocketedCoins, other.player1PocketedCoins) &&
@@ -241,15 +396,20 @@ class GameState {
           player2ConsecutiveTimeouts == other.player2ConsecutiveTimeouts &&
           player1MemberIndex == other.player1MemberIndex &&
           player2MemberIndex == other.player2MemberIndex &&
+          player1Shots == other.player1Shots &&
+          player2Shots == other.player2Shots &&
+          player1Fouls == other.player1Fouls &&
+          player2Fouls == other.player2Fouls &&
           matchNumber == other.matchNumber &&
           gameOver == other.gameOver;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
         currentPlayer,
         breaker,
         player1Color,
         player2Color,
+        ruleset,
         player1Score,
         player2Score,
         Object.hashAll(player1PocketedCoins),
@@ -262,9 +422,13 @@ class GameState {
         player2ConsecutiveTimeouts,
         player1MemberIndex,
         player2MemberIndex,
+        player1Shots,
+        player2Shots,
+        player1Fouls,
+        player2Fouls,
         matchNumber,
         gameOver,
-      );
+      ]);
 
   static bool _listEquals(List<CoinType> a, List<CoinType> b) {
     if (identical(a, b)) return true;
@@ -384,6 +548,7 @@ class RulesEngine {
     final w = _WorkingMatchState(state);
     // Taking a physical shot clears the shooter's consecutive timeout streak.
     w.resetTimeouts(shooter);
+    w.recordShot(shooter);
 
     final opponentName = _memberNameFor(
       w: w,
@@ -485,12 +650,14 @@ class RulesEngine {
     String lastAction;
 
     if (isFoul) {
+      w.recordFoul(shooter);
       w.setTimeouts(shooter, 0);
-      w.deductScore(shooter, GameConstants.foulFlatPenalty);
+      final penalty = w.flatFoulPenalty;
+      w.deductScore(shooter, penalty);
       banners.add(
         OutcomeBanner(
           message:
-              'FOUL! ${GameConstants.timeoutFoulAfter}rd timeout (-${GameConstants.foulFlatPenalty} pts)',
+              'FOUL! ${GameConstants.timeoutFoulAfter}rd timeout (-$penalty pts)',
           kind: BannerKind.foul,
           targetPlayer: shooter,
           isHeavyHaptic: true,
@@ -513,7 +680,7 @@ class RulesEngine {
         ),
       );
       lastAction =
-          'Timeout x${GameConstants.timeoutFoulAfter} foul -${GameConstants.foulFlatPenalty} pts';
+          'Timeout x${GameConstants.timeoutFoulAfter} foul -$penalty pts';
     } else {
       w.setTimeouts(shooter, nextStreak);
       if (w.queenReturns) {
@@ -576,9 +743,14 @@ class RulesEngine {
     required bool queenWasPocketed,
     required bool hadOffBoardCoins,
   }) {
+    w.recordFoul(shooter);
     // A5 #2: Coins pocketed on the foul shot stay pocketed and keep their points.
     for (final coin in pocketedNonQueen) {
-      w.pocketCoinFor(shooter, coin);
+      final beneficiary = w.ruleset == CarromRuleset.classicBlackWhite &&
+              coin != ownColor
+          ? opponent
+          : shooter;
+      w.pocketCoinFor(beneficiary, coin);
     }
 
     // A5 #3 & #4: Return most recently pocketed own-color coin & deduct its points;
@@ -587,13 +759,13 @@ class RulesEngine {
     final String lastAction;
     final returnedOwn = w.popLastOwnCoin(shooter, ownColor);
     if (returnedOwn != null) {
-      final pts = returnedOwn.points;
+      final pts = w.coinPoints(returnedOwn);
       w.deductScore(shooter, pts);
       w.coinsToReturn.add(returnedOwn);
       foulMessage = 'FOUL! -$pts pts, ${returnedOwn.label} coin returned';
       lastAction = 'Foul -$pts pts, ${returnedOwn.label} returned';
     } else {
-      const penalty = GameConstants.foulFlatPenalty;
+      final penalty = w.flatFoulPenalty;
       w.deductScore(shooter, penalty);
       foulMessage = 'FOUL! -$penalty pts penalty';
       lastAction = 'Foul -$penalty pts, turn lost';
@@ -707,8 +879,10 @@ class RulesEngine {
     // Step 2: Score pocketed coins in order & enforce A4 last-coin protection.
     var scoredOwnCount = 0;
     var scoredTotalCount = 0;
+    var creditedOppCount = 0;
     var pointsEarnedFromCoins = 0;
     CoinType? lastScoredCoin;
+    CoinType? returnedLastColor;
     var lastCoinReturned = false;
 
     final queenUnresolved = w.queenStatus == QueenStatus.onBoard ||
@@ -720,25 +894,39 @@ class RulesEngine {
           // Last-coin rule: return to center, no points, turn passes.
           w.coinsToReturn.add(coin);
           lastCoinReturned = true;
+          returnedLastColor = coin;
           continue;
         }
         if (w.pocketCoinFor(shooter, coin)) {
           scoredOwnCount++;
           scoredTotalCount++;
-          pointsEarnedFromCoins += coin.points;
+          pointsEarnedFromCoins += w.coinPoints(coin);
           lastScoredCoin = coin;
         }
       } else if (coin == oppColor) {
-        if (w.pocketCoinFor(shooter, coin)) {
-          scoredTotalCount++;
-          pointsEarnedFromCoins += coin.points;
-          lastScoredCoin = coin;
+        if (w.ruleset == CarromRuleset.classicBlackWhite) {
+          if (w.remainingOf(oppColor) == 1 && queenUnresolved) {
+            w.coinsToReturn.add(coin);
+            lastCoinReturned = true;
+            returnedLastColor = coin;
+            continue;
+          }
+          if (w.pocketCoinFor(opponent, coin)) {
+            creditedOppCount++;
+            lastScoredCoin = coin;
+          }
+        } else {
+          if (w.pocketCoinFor(shooter, coin)) {
+            scoredTotalCount++;
+            pointsEarnedFromCoins += w.coinPoints(coin);
+            lastScoredCoin = coin;
+          }
         }
       }
     }
 
     if (queenCoveredNow) {
-      w.addScore(shooter, GameConstants.queenPoints);
+      w.addScore(shooter, w.queenBonus);
     }
 
     // Step 3: Check win / draw condition (A8).
@@ -767,6 +955,8 @@ class RulesEngine {
       shooter: shooter,
       opponent: opponent,
       ownColor: ownColor,
+      returnedLastColor: returnedLastColor ?? ownColor,
+      queenBonus: w.queenBonus,
       nextPlayer: nextPlayer,
       opponentName: opponentName,
       queenCoveredNow: queenCoveredNow,
@@ -784,8 +974,10 @@ class RulesEngine {
       queenFailedCoverNow: queenFailedCoverNow,
       lastCoinReturned: lastCoinReturned,
       scoredTotalCount: scoredTotalCount,
+      creditedOppCount: creditedOppCount,
       lastScoredCoin: lastScoredCoin,
       pointsEarnedFromCoins: pointsEarnedFromCoins,
+      queenBonus: w.queenBonus,
       hadOffBoardCoins: hadOffBoardCoins,
       isExtraTurn: isExtraTurn,
     );
@@ -813,6 +1005,8 @@ class RulesEngine {
     required PlayerId shooter,
     required PlayerId opponent,
     required CoinType ownColor,
+    required CoinType returnedLastColor,
+    required int queenBonus,
     required PlayerId nextPlayer,
     required String opponentName,
     required bool queenCoveredNow,
@@ -828,7 +1022,7 @@ class RulesEngine {
     if (queenCoveredNow) {
       banners.add(
         OutcomeBanner(
-          message: 'Queen covered! +${GameConstants.queenPoints} pts',
+          message: 'Queen covered! +$queenBonus pts',
           kind: BannerKind.queenCovered,
           targetPlayer: shooter,
         ),
@@ -854,7 +1048,7 @@ class RulesEngine {
     if (lastCoinReturned) {
       banners.add(
         OutcomeBanner(
-          message: 'Last ${ownColor.label} coin returned',
+          message: 'Last ${returnedLastColor.label} coin returned',
           kind: BannerKind.coinReturned,
           targetPlayer: opponent,
         ),
@@ -898,13 +1092,15 @@ class RulesEngine {
     required bool queenFailedCoverNow,
     required bool lastCoinReturned,
     required int scoredTotalCount,
+    required int creditedOppCount,
     required CoinType? lastScoredCoin,
     required int pointsEarnedFromCoins,
+    required int queenBonus,
     required bool hadOffBoardCoins,
     required bool isExtraTurn,
   }) {
     if (queenCoveredNow) {
-      final totalPts = pointsEarnedFromCoins + GameConstants.queenPoints;
+      final totalPts = pointsEarnedFromCoins + queenBonus;
       return 'Queen covered +$totalPts pts!';
     }
     if (queenPendingNow) {
@@ -927,11 +1123,35 @@ class RulesEngine {
     if (scoredTotalCount > 1) {
       return 'Pocketed $scoredTotalCount coins +$pointsEarnedFromCoins';
     }
+    if (creditedOppCount > 0 && lastScoredCoin != null) {
+      return 'Opponent ${lastScoredCoin.label} pocketed';
+    }
     if (hadOffBoardCoins) {
       return 'Off-board coin returned';
     }
     return 'No coin pocketed';
   }
+
+  /// Ruleset-aware coin point lookup.
+  static int coinPoints(CarromRuleset ruleset, CoinType coin) {
+    if (coin == CoinType.queen) return queenPoints(ruleset);
+    if (ruleset == CarromRuleset.classicBlackWhite) {
+      return GameConstants.classicCoinPoints;
+    }
+    return coin.points;
+  }
+
+  /// Ruleset-aware covered Queen bonus points.
+  static int queenPoints(CarromRuleset ruleset) =>
+      ruleset == CarromRuleset.classicBlackWhite
+          ? GameConstants.classicQueenPoints
+          : GameConstants.queenPoints;
+
+  /// Ruleset-aware flat foul penalty when no own coin can be returned.
+  static int foulFlatPenalty(CarromRuleset ruleset) =>
+      ruleset == CarromRuleset.classicBlackWhite
+          ? GameConstants.classicFoulFlatPenalty
+          : GameConstants.foulFlatPenalty;
 
   /// Evaluates A8: Match ends when all 9 coins of one color are pocketed AND
   /// the Queen is resolved (`QueenStatus.covered`).
@@ -947,13 +1167,24 @@ class RulesEngine {
       return null;
     }
 
-    final isDraw = w.player1Score == w.player2Score;
+    final clearedColor = whiteCleared ? CoinType.white : CoinType.black;
+    final bool isDraw;
     final PlayerId? winner;
-    if (isDraw) {
-      winner = null;
+
+    if (w.ruleset == CarromRuleset.classicBlackWhite &&
+        !(whiteCleared && blackCleared)) {
+      winner = w.player1Color == clearedColor
+          ? PlayerId.player1
+          : PlayerId.player2;
+      isDraw = false;
     } else {
-      winner =
-          w.player1Score > w.player2Score ? PlayerId.player1 : PlayerId.player2;
+      isDraw = w.player1Score == w.player2Score;
+      if (isDraw) {
+        winner = null;
+      } else {
+        winner =
+            w.player1Score > w.player2Score ? PlayerId.player1 : PlayerId.player2;
+      }
     }
 
     return GameOverResult(
@@ -961,8 +1192,9 @@ class RulesEngine {
       isDraw: isDraw,
       player1Score: w.player1Score,
       player2Score: w.player2Score,
-      clearedColor: whiteCleared ? CoinType.white : CoinType.black,
+      clearedColor: clearedColor,
       queenOwner: w.queenOwner,
+      ruleset: w.ruleset,
     );
   }
 }
@@ -972,6 +1204,7 @@ class _WorkingMatchState {
       : breaker = state.breaker,
         player1Color = state.player1Color,
         player2Color = state.player2Color,
+        ruleset = state.ruleset,
         player1Score = state.player1Score,
         player2Score = state.player2Score,
         p1Pocketed = List<CoinType>.from(state.player1PocketedCoins),
@@ -984,11 +1217,16 @@ class _WorkingMatchState {
         p2Timeouts = state.player2ConsecutiveTimeouts,
         p1MemberIndex = state.player1MemberIndex,
         p2MemberIndex = state.player2MemberIndex,
+        p1Shots = state.player1Shots,
+        p2Shots = state.player2Shots,
+        p1Fouls = state.player1Fouls,
+        p2Fouls = state.player2Fouls,
         matchNumber = state.matchNumber;
 
   final PlayerId breaker;
   final CoinType player1Color;
   final CoinType player2Color;
+  final CarromRuleset ruleset;
   int player1Score;
   int player2Score;
   final List<CoinType> p1Pocketed;
@@ -1001,7 +1239,31 @@ class _WorkingMatchState {
   int p2Timeouts;
   int p1MemberIndex;
   int p2MemberIndex;
+  int p1Shots;
+  int p2Shots;
+  int p1Fouls;
+  int p2Fouls;
   final int matchNumber;
+
+  int coinPoints(CoinType coin) => RulesEngine.coinPoints(ruleset, coin);
+  int get queenBonus => RulesEngine.queenPoints(ruleset);
+  int get flatFoulPenalty => RulesEngine.foulFlatPenalty(ruleset);
+
+  void recordShot(PlayerId player) {
+    if (player == PlayerId.player1) {
+      p1Shots++;
+    } else {
+      p2Shots++;
+    }
+  }
+
+  void recordFoul(PlayerId player) {
+    if (player == PlayerId.player1) {
+      p1Fouls++;
+    } else {
+      p2Fouls++;
+    }
+  }
 
   int memberIndexOf(PlayerId player) =>
       player == PlayerId.player1 ? p1MemberIndex : p2MemberIndex;
@@ -1062,7 +1324,7 @@ class _WorkingMatchState {
 
     final list = shooter == PlayerId.player1 ? p1Pocketed : p2Pocketed;
     list.add(coin);
-    addScore(shooter, coin.points);
+    addScore(shooter, coinPoints(coin));
     return true;
   }
 
@@ -1089,6 +1351,7 @@ class _WorkingMatchState {
       breaker: breaker,
       player1Color: player1Color,
       player2Color: player2Color,
+      ruleset: ruleset,
       player1Score: player1Score,
       player2Score: player2Score,
       player1PocketedCoins: p1Pocketed,
@@ -1101,9 +1364,223 @@ class _WorkingMatchState {
       player2ConsecutiveTimeouts: p2Timeouts,
       player1MemberIndex: p1MemberIndex,
       player2MemberIndex: p2MemberIndex,
+      player1Shots: p1Shots,
+      player2Shots: p2Shots,
+      player1Fouls: p1Fouls,
+      player2Fouls: p2Fouls,
       matchNumber: matchNumber,
       gameOver: gameOver,
     );
+  }
+}
+
+/// Tracks win tally and round progress for Single Match or Best-of-3 series.
+class MatchSeriesState {
+  const MatchSeriesState({
+    this.format = MatchFormat.singleMatch,
+    this.roundNumber = 1,
+    this.player1Wins = 0,
+    this.player2Wins = 0,
+  });
+
+  final MatchFormat format;
+  final int roundNumber;
+  final int player1Wins;
+  final int player2Wins;
+
+  bool get isSeries => format == MatchFormat.bestOfThree;
+
+  int get roundsToWin =>
+      isSeries ? GameConstants.bestOfThreeRoundsToWin : 1;
+
+  bool get isSeriesOver =>
+      player1Wins >= roundsToWin || player2Wins >= roundsToWin;
+
+  PlayerId? get seriesWinner {
+    if (player1Wins >= roundsToWin) return PlayerId.player1;
+    if (player2Wins >= roundsToWin) return PlayerId.player2;
+    return null;
+  }
+
+  /// Records a completed round outcome (draws keep the current score tied).
+  MatchSeriesState advanceAfterRound(GameOverResult result) {
+    final p1Win = result.winner == PlayerId.player1 ? 1 : 0;
+    final p2Win = result.winner == PlayerId.player2 ? 1 : 0;
+    return MatchSeriesState(
+      format: format,
+      roundNumber: roundNumber,
+      player1Wins: player1Wins + p1Win,
+      player2Wins: player2Wins + p2Win,
+    );
+  }
+
+  /// Advances to the next round counter in an ongoing series.
+  MatchSeriesState startNextRound() => MatchSeriesState(
+        format: format,
+        roundNumber: roundNumber + 1,
+        player1Wins: player1Wins,
+        player2Wins: player2Wins,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'f': format.name,
+        'r': roundNumber,
+        'w1': player1Wins,
+        'w2': player2Wins,
+      };
+
+  static MatchSeriesState fromJson(dynamic raw) {
+    if (raw is! Map) return const MatchSeriesState();
+    return MatchSeriesState(
+      format: _enumByNameOrNull(MatchFormat.values, raw['f'] as String?) ??
+          MatchFormat.singleMatch,
+      roundNumber: math.max(1, (raw['r'] as num?)?.toInt() ?? 1),
+      player1Wins: math.max(0, (raw['w1'] as num?)?.toInt() ?? 0),
+      player2Wins: math.max(0, (raw['w2'] as num?)?.toInt() ?? 0),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MatchSeriesState &&
+          format == other.format &&
+          roundNumber == other.roundNumber &&
+          player1Wins == other.player1Wins &&
+          player2Wins == other.player2Wins;
+
+  @override
+  int get hashCode =>
+      Object.hash(format, roundNumber, player1Wins, player2Wins);
+}
+
+/// Serializable board coin coordinates used in mid-match auto-save snapshots.
+class SavedCoinState {
+  const SavedCoinState({
+    required this.type,
+    required this.x,
+    required this.y,
+  });
+
+  final CoinType type;
+  final double x;
+  final double y;
+
+  Map<String, dynamic> toJson() => {
+        't': type.name,
+        'x': x,
+        'y': y,
+      };
+
+  static SavedCoinState? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final type = _enumByNameOrNull(CoinType.values, raw['t'] as String?);
+    final x = (raw['x'] as num?)?.toDouble();
+    final y = (raw['y'] as num?)?.toDouble();
+    if (type == null || x == null || y == null) return null;
+    return SavedCoinState(type: type, x: x, y: y);
+  }
+}
+
+/// Complete settled match state saved so a player can resume from Home.
+class SavedMatchSnapshot {
+  SavedMatchSnapshot({
+    required this.gameMode,
+    required this.computerDifficulty,
+    required this.gameState,
+    required this.series,
+    required this.player1Name,
+    required this.player2Name,
+    required this.team1PartnerName,
+    required this.team2Player1Name,
+    required this.team2Player2Name,
+    required this.player2AvatarColorIndex,
+    required List<SavedCoinState> coins,
+    this.lastAction = 'Resumed match',
+    int? savedAtMs,
+  })  : coins = List.unmodifiable(coins),
+        savedAtMs = savedAtMs ?? DateTime.now().millisecondsSinceEpoch;
+
+  final GameMode gameMode;
+  final ComputerDifficulty computerDifficulty;
+  final GameState gameState;
+  final MatchSeriesState series;
+  final String player1Name;
+  final String player2Name;
+  final String team1PartnerName;
+  final String team2Player1Name;
+  final String team2Player2Name;
+  final int player2AvatarColorIndex;
+  final List<SavedCoinState> coins;
+  final String lastAction;
+  final int savedAtMs;
+
+  Map<String, dynamic> toJson() => {
+        'v': 1,
+        'mode': gameMode.name,
+        'diff': computerDifficulty.name,
+        'state': gameState.toJson(),
+        'series': series.toJson(),
+        'p1': player1Name,
+        'p2': player2Name,
+        't1b': team1PartnerName,
+        't2a': team2Player1Name,
+        't2b': team2Player2Name,
+        'p2c': player2AvatarColorIndex,
+        'coins': [for (final c in coins) c.toJson()],
+        'last': lastAction,
+        'ts': savedAtMs,
+      };
+
+  static SavedMatchSnapshot? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    try {
+      final rawState = raw['state'];
+      if (rawState is! Map<String, dynamic>) {
+        if (rawState is! Map) return null;
+      }
+      final stateMap = Map<String, dynamic>.from(rawState as Map);
+      final state = GameState.fromJson(stateMap);
+      if (state.isGameOver) return null;
+
+      final rawCoins = raw['coins'];
+      final coins = <SavedCoinState>[];
+      if (rawCoins is List) {
+        for (final item in rawCoins) {
+          final parsed = SavedCoinState.fromJson(item);
+          if (parsed != null) coins.add(parsed);
+        }
+      }
+      if (coins.isEmpty) return null;
+
+      return SavedMatchSnapshot(
+        gameMode:
+            _enumByNameOrNull(GameMode.values, raw['mode'] as String?) ??
+                GameMode.twoPlayer,
+        computerDifficulty: _enumByNameOrNull(
+                ComputerDifficulty.values, raw['diff'] as String?) ??
+            ComputerDifficulty.medium,
+        gameState: state,
+        series: MatchSeriesState.fromJson(raw['series']),
+        player1Name:
+            (raw['p1'] as String?) ?? GameConstants.defaultPlayer1Name,
+        player2Name:
+            (raw['p2'] as String?) ?? GameConstants.defaultPlayer2Name,
+        team1PartnerName: (raw['t1b'] as String?) ??
+            GameConstants.defaultTeam1PartnerName,
+        team2Player1Name: (raw['t2a'] as String?) ??
+            GameConstants.defaultTeam2Player1Name,
+        team2Player2Name: (raw['t2b'] as String?) ??
+            GameConstants.defaultTeam2Player2Name,
+        player2AvatarColorIndex:
+            math.max(0, (raw['p2c'] as num?)?.toInt() ?? 0),
+        coins: coins,
+        lastAction: (raw['last'] as String?) ?? 'Resumed match',
+        savedAtMs: (raw['ts'] as num?)?.toInt(),
+      );
+    } catch (_) {
+      return null;
+    }
   }
 }
 

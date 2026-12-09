@@ -110,6 +110,17 @@ class SettingsScreen extends ConsumerWidget {
                           value: settings.showAimGuide,
                           onChanged: notifier.setShowAimGuide,
                         ),
+                        _SettingSwitchCard(
+                          key: const ValueKey<String>(
+                            'settings_edge_aim_switch',
+                          ),
+                          icon: Icons.touch_app_rounded,
+                          title: 'Bottom-Edge Aim Assist',
+                          subtitle:
+                              'Boost pull comfort near the bottom edge & show live power rail',
+                          value: settings.compactEdgeAimAssist,
+                          onChanged: notifier.setCompactEdgeAimAssist,
+                        ),
                         Container(
                           margin: const EdgeInsets.only(bottom: 16),
                           padding: const EdgeInsets.all(16),
@@ -365,6 +376,7 @@ class _ProfileEntryCard extends StatelessWidget {
 
 class _SettingSwitchCard extends StatelessWidget {
   const _SettingSwitchCard({
+    super.key,
     required this.icon,
     required this.title,
     required this.subtitle,

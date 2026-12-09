@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:carrom_game/core/constants.dart';
 import 'package:carrom_game/core/layout.dart';
+import 'package:carrom_game/core/profile_trophies.dart';
 import 'package:carrom_game/core/settings.dart';
 import 'package:carrom_game/core/theme.dart';
 import 'package:carrom_game/game/logic/rules_engine.dart';
@@ -56,8 +57,12 @@ class PlayerHudBar extends ConsumerWidget {
           timerEnabled: s.timerEnabled,
           equippedTrophy: s.equippedProfileIcon,
           equippedFrame: s.equippedProfileFrame,
+          p2ColorIndex: s.player2AvatarColorIndex,
         ),
       ),
+    );
+    final pocketedCoins = ref.watch(
+      turnManagerProvider.select((s) => s.gameState.pocketedCoinsOf(player)),
     );
     final p1MemberIdx = ref.watch(
       turnManagerProvider.select((s) => s.gameState.player1MemberIndex),
@@ -117,8 +122,10 @@ class PlayerHudBar extends ConsumerWidget {
                     ? player.opponent.shortLabel
                     : oppRawName)));
 
-    final accentColor =
-        isWhiteCoin ? AppTheme.player1Accent : AppTheme.player2Accent;
+    final p2CustomColor = ProfileColorPresets.colorAt(settings.p2ColorIndex);
+    final accentColor = isP1
+        ? (isWhiteCoin ? AppTheme.player1Accent : AppTheme.strikerRim)
+        : p2CustomColor;
 
     final bool ownsQueen =
         queenStatus != QueenStatus.onBoard && queenHolder == player;
@@ -291,6 +298,18 @@ class PlayerHudBar extends ConsumerWidget {
                                   ],
                                 ),
                               ),
+                              if (pocketedCoins.isNotEmpty ||
+                                  (queenStatus == QueenStatus.covered &&
+                                      queenHolder == player)) ...[
+                                const SizedBox(width: 6),
+                                _PocketedCoinsTray(
+                                  coins: pocketedCoins,
+                                  hasQueen: queenStatus == QueenStatus.covered &&
+                                      queenHolder == player,
+                                  discSize: (layout.badgeFontSize * 0.78)
+                                      .clamp(8.0, 11.0),
+                                ),
+                              ],
                               if (queenLabel != null) ...[
                                 const SizedBox(width: 8),
                                 _QueenStatusChip(
@@ -460,6 +479,62 @@ class _QueenStatusChip extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Compact mini coin strip showing coins pocketed & covered Queen inside the HUD.
+class _PocketedCoinsTray extends StatelessWidget {
+  const _PocketedCoinsTray({
+    required this.coins,
+    required this.hasQueen,
+    required this.discSize,
+  });
+
+  final List<CoinType> coins;
+  final bool hasQueen;
+  final double discSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final visibleCoins = coins.length <= 9 ? coins : coins.sublist(coins.length - 9);
+    return Row(
+      key: const ValueKey<String>('hud_pocketed_tray'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < visibleCoins.length; i++)
+          Transform.translate(
+            offset: Offset(i == 0 ? 0 : -discSize * 0.22 * i, 0),
+            child: Container(
+              width: discSize,
+              height: discSize,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: visibleCoins[i] == CoinType.white
+                    ? AppTheme.player1Accent
+                    : const Color(0xFF1F2733),
+                border: Border.all(
+                  color: visibleCoins[i] == CoinType.white
+                      ? const Color(0xFF8C6B3F)
+                      : AppTheme.player2Accent,
+                  width: 1.0,
+                ),
+              ),
+            ),
+          ),
+        if (hasQueen) ...[
+          if (visibleCoins.isNotEmpty) const SizedBox(width: 2),
+          Container(
+            width: discSize + 1.5,
+            height: discSize + 1.5,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppTheme.queenRed,
+              border: Border.all(color: AppTheme.queenGold, width: 1.1),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

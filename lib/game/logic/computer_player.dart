@@ -113,12 +113,22 @@ class ComputerShotSolver {
     required GameState state,
     required List<BoardCoinSnapshot> coins,
     PlayerId computerPlayer = PlayerId.player2,
+    ComputerDifficulty difficulty = ComputerDifficulty.medium,
+    math.Random? random,
   }) {
     final baselineY = computerPlayer == PlayerId.player1
         ? GameConstants.baselineYOffsetWorld
         : -GameConstants.baselineYOffsetWorld;
 
-    final validXs = _validBaselineXs(baselineY, coins);
+    final scanStep = switch (difficulty) {
+      ComputerDifficulty.easy => 0.25,
+      ComputerDifficulty.medium => 0.10,
+      ComputerDifficulty.pro => 0.06,
+    };
+    final validXs = _validBaselineXs(baselineY, coins, step: scanStep);
+    final rng = difficulty == ComputerDifficulty.easy
+        ? (random ?? math.Random())
+        : null;
     final myColor = state.colorOf(computerPlayer);
     final oppColor = state.opponentColorOf(computerPlayer);
 
@@ -146,7 +156,7 @@ class ComputerShotSolver {
         preferredForwardY: computerPlayer == PlayerId.player1 ? -1.0 : 1.0,
       );
       if (breakPlan != null) {
-        return breakPlan;
+        return _applyDifficultyJitter(breakPlan, difficulty, rng);
       }
     }
 
@@ -227,27 +237,36 @@ class ComputerShotSolver {
             cosCut: cosCut,
           );
           final power = _speedToNormalizedPower(speed);
-          final scratch = _predictScratchRisk(
-            ghost: ghost,
-            uShot: uShot,
-            uTP: uTP,
-            cosCut: cosCut,
-            launchSpeed: speed,
-            distToGhost: dSG,
-          );
+          final scratch = difficulty == ComputerDifficulty.easy
+              ? false
+              : _predictScratchRisk(
+                  ghost: ghost,
+                  uShot: uShot,
+                  uTP: uTP,
+                  cosCut: cosCut,
+                  launchSpeed: speed,
+                  distToGhost: dSG,
+                );
 
-          final oppHitPenalty = _opponentClusterRisk(
-            ghost: ghost,
-            uShot: uShot,
-            uTP: uTP,
-            cosCut: cosCut,
-            oppCoins: oppCoins,
-          );
+          final oppHitPenalty = difficulty == ComputerDifficulty.easy
+              ? 0.0
+              : _opponentClusterRisk(
+                  ghost: ghost,
+                  uShot: uShot,
+                  uTP: uTP,
+                  cosCut: cosCut,
+                  oppCoins: oppCoins,
+                );
+
+          final cutWeight =
+              difficulty == ComputerDifficulty.pro ? 85.0 : 75.0;
+          final distWeight =
+              difficulty == ComputerDifficulty.pro ? 5.5 : 7.0;
 
           final score =
               target.valueBonus +
-              75.0 * cosCut -
-              7.0 * dTP -
+              cutWeight * cosCut -
+              distWeight * dTP -
               4.5 * dSG -
               1.5 * sx.abs() -
               (scratch ? 240.0 : 0.0) -
@@ -269,26 +288,34 @@ class ComputerShotSolver {
       }
     }
 
-    if (bestDirect != null && bestDirect.score >= 85.0) {
-      return bestDirect;
+    final directCutoff = difficulty == ComputerDifficulty.pro ? 120.0 : 85.0;
+    if (bestDirect != null && bestDirect.score >= directCutoff) {
+      return _applyDifficultyJitter(bestDirect, difficulty, rng);
     }
 
     // 3. Single-cushion bank shots when direct shots are blocked or weak.
-    final bestBank = _evaluateBankShots(
-      targets: targets,
-      validXs: validXs,
-      baselineY: baselineY,
-      coins: coins,
-    );
+    final bestBank = difficulty == ComputerDifficulty.easy
+        ? null
+        : _evaluateBankShots(
+            targets: targets,
+            validXs: validXs,
+            baselineY: baselineY,
+            coins: coins,
+          );
 
     if (bestDirect != null && bestBank != null) {
-      return bestDirect.score >= bestBank.score ? bestDirect : bestBank;
+      final chosen = bestDirect.score >= bestBank.score ? bestDirect : bestBank;
+      return _applyDifficultyJitter(chosen, difficulty, rng);
     }
-    if (bestDirect != null) return bestDirect;
-    if (bestBank != null) return bestBank;
+    if (bestDirect != null) {
+      return _applyDifficultyJitter(bestDirect, difficulty, rng);
+    }
+    if (bestBank != null) {
+      return _applyDifficultyJitter(bestBank, difficulty, rng);
+    }
 
     // 4. Advance/split own coin toward its nearest pocket cleanly.
-    return _evaluateSafetyOrAdvanceShot(
+    final advancePlan = _evaluateSafetyOrAdvanceShot(
       targets: targets.isNotEmpty
           ? targets
           : [for (final c in myCoins) _TargetSpec(coin: c, valueBonus: 80.0)],
@@ -297,16 +324,49 @@ class ComputerShotSolver {
       coins: coins,
       preferredForwardY: computerPlayer == PlayerId.player1 ? -1.0 : 1.0,
     );
+    return _applyDifficultyJitter(advancePlan, difficulty, rng);
+  }
+
+  static ComputerShotPlan _applyDifficultyJitter(
+    ComputerShotPlan plan,
+    ComputerDifficulty difficulty,
+    math.Random? rng,
+  ) {
+    if (difficulty != ComputerDifficulty.easy || rng == null) {
+      return plan;
+    }
+    final angleDelta =
+        (rng.nextDouble() * 2.0 - 1.0) * GameConstants.easyAiAngleJitterRad;
+    final cosA = math.cos(angleDelta);
+    final sinA = math.sin(angleDelta);
+    final nx = plan.aimDirectionX * cosA - plan.aimDirectionY * sinA;
+    final ny = plan.aimDirectionX * sinA + plan.aimDirectionY * cosA;
+    final len = math.sqrt(nx * nx + ny * ny);
+    final ux = len > 1e-6 ? nx / len : plan.aimDirectionX;
+    final uy = len > 1e-6 ? ny / len : plan.aimDirectionY;
+    final powerDelta =
+        (rng.nextDouble() * 2.0 - 1.0) * GameConstants.easyAiPowerJitter;
+    final jitteredPower = (plan.power + powerDelta).clamp(0.18, 0.96);
+
+    return ComputerShotPlan(
+      strikerX: plan.strikerX,
+      aimDirectionX: ux,
+      aimDirectionY: uy,
+      power: jitteredPower,
+      shotDescription: plan.shotDescription,
+      score: plan.score,
+    );
   }
 
   static List<double> _validBaselineXs(
     double baselineY,
-    List<BoardCoinSnapshot> coins,
-  ) {
+    List<BoardCoinSnapshot> coins, {
+    double step = 0.10,
+  }) {
     const maxX = GameConstants.baselineHalfLengthWorld;
     final valid = <double>[];
 
-    for (var x = -maxX; x <= maxX + 1e-6; x += 0.10) {
+    for (var x = -maxX; x <= maxX + 1e-6; x += step) {
       final clamped = x.clamp(-maxX, maxX);
       if (_isStrikerClear(clamped, baselineY, coins)) {
         valid.add(clamped);

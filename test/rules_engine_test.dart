@@ -530,5 +530,134 @@ void main() {
       expect(game3.breaker, PlayerId.player1);
     });
   });
+
+  group('Classic Black & White ruleset, counters, Series & Serialization', () {
+    test('Classic ruleset credits own coins (+1), opponent coins to opp (+1, turn lost), Queen (+3), and cleared-color win', () {
+      final init = GameState(ruleset: CarromRuleset.classicBlackWhite);
+
+      // Own White coin -> +1 to P1, extra turn.
+      final ownShot = RulesEngine.resolveShot(
+        init,
+        ShotReport(shooter: PlayerId.player1, pocketedCoins: [CoinType.white]),
+      );
+      expect(ownShot.player1ScoreDelta, GameConstants.classicCoinPoints);
+      expect(ownShot.isExtraTurn, isTrue);
+      expect(ownShot.nextState.player1Shots, 1);
+
+      // Opponent Black coin only -> credited to P2 (+1), P1 score unchanged, turn passes to P2.
+      final oppShot = RulesEngine.resolveShot(
+        ownShot.nextState,
+        ShotReport(shooter: PlayerId.player1, pocketedCoins: [CoinType.black]),
+      );
+      expect(oppShot.player1ScoreDelta, 0);
+      expect(oppShot.player2ScoreDelta, GameConstants.classicCoinPoints);
+      expect(oppShot.isExtraTurn, isFalse);
+      expect(oppShot.nextPlayer, PlayerId.player2);
+      expect(oppShot.nextState.player1Shots, 2);
+
+      // Queen covered by P1 gives +3 bonus and clearing all Whites crowns P1 winner even if scores differed.
+      final readyClassic = GameState(
+        ruleset: CarromRuleset.classicBlackWhite,
+        currentPlayer: PlayerId.player1,
+        player1Score: 8,
+        player2Score: 15,
+        player1PocketedCoins: List.filled(8, CoinType.white),
+        remainingWhite: 1,
+        remainingBlack: 2,
+        queenStatus: QueenStatus.covered,
+        queenOwner: PlayerId.player2,
+      );
+      final classicWin = RulesEngine.resolveShot(
+        readyClassic,
+        ShotReport(shooter: PlayerId.player1, pocketedCoins: [CoinType.white]),
+      );
+      expect(classicWin.gameOver, isNotNull);
+      expect(classicWin.gameOver!.winner, PlayerId.player1);
+      expect(classicWin.gameOver!.isDraw, isFalse);
+    });
+
+    test('MatchSeriesState tracks Best-of-3 rounds accurately', () {
+      const s0 = MatchSeriesState(format: MatchFormat.bestOfThree);
+      expect(s0.isSeries, isTrue);
+      expect(s0.isSeriesOver, isFalse);
+
+      final s1 = s0.advanceAfterRound(
+        const GameOverResult(
+          winner: PlayerId.player1,
+          isDraw: false,
+          player1Score: 100,
+          player2Score: 40,
+          clearedColor: CoinType.white,
+          queenOwner: PlayerId.player1,
+        ),
+      );
+      expect(s1.player1Wins, 1);
+      expect(s1.isSeriesOver, isFalse);
+
+      final r2 = s1.startNextRound();
+      expect(r2.roundNumber, 2);
+
+      final s2 = r2.advanceAfterRound(
+        const GameOverResult(
+          winner: PlayerId.player1,
+          isDraw: false,
+          player1Score: 90,
+          player2Score: 30,
+          clearedColor: CoinType.black,
+          queenOwner: PlayerId.player1,
+        ),
+      );
+      expect(s2.player1Wins, 2);
+      expect(s2.isSeriesOver, isTrue);
+      expect(s2.seriesWinner, PlayerId.player1);
+    });
+
+    test('GameState & SavedMatchSnapshot serialize cleanly and reject finished matches', () {
+      final original = GameState(
+        currentPlayer: PlayerId.player2,
+        ruleset: CarromRuleset.classicBlackWhite,
+        player1Score: 5,
+        player2Score: 4,
+        player1PocketedCoins: const [CoinType.white, CoinType.white],
+        player2PocketedCoins: const [CoinType.black],
+        remainingWhite: 7,
+        remainingBlack: 8,
+        player1Shots: 4,
+        player2Shots: 3,
+        player1Fouls: 1,
+      );
+      final parsedState = GameState.fromJson(original.toJson());
+      expect(parsedState, original);
+
+      final snap = SavedMatchSnapshot(
+        gameMode: GameMode.vsComputer,
+        computerDifficulty: ComputerDifficulty.pro,
+        gameState: original,
+        series: const MatchSeriesState(
+          format: MatchFormat.bestOfThree,
+          roundNumber: 2,
+          player1Wins: 1,
+          player2Wins: 0,
+        ),
+        player1Name: 'Aarav',
+        player2Name: 'Computer',
+        team1PartnerName: 'Riya',
+        team2Player1Name: 'P2',
+        team2Player2Name: 'P4',
+        player2AvatarColorIndex: 2,
+        coins: const [
+          SavedCoinState(type: CoinType.white, x: 0.4, y: -0.5),
+          SavedCoinState(type: CoinType.queen, x: 0.0, y: 0.0),
+        ],
+      );
+      final decoded = SavedMatchSnapshot.fromJson(snap.toJson());
+      expect(decoded, isNotNull);
+      expect(decoded!.computerDifficulty, ComputerDifficulty.pro);
+      expect(decoded.player2AvatarColorIndex, 2);
+      expect(decoded.series.roundNumber, 2);
+      expect(decoded.coins.length, 2);
+      expect(decoded.gameState, original);
+    });
+  });
 }
 

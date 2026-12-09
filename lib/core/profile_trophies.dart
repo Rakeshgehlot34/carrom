@@ -696,3 +696,30 @@ class MatchHistoryEntry {
   }
 }
 
+/// Selectable accent colors for Player 2 / Opponent Team badges.
+class ProfileColorPresets {
+  ProfileColorPresets._();
+
+  static const List<Color> swatches = [
+    AppTheme.player2Accent,
+    Color(0xFFAB47BC),
+    Color(0xFFEF5350),
+    Color(0xFFFFA726),
+    Color(0xFF26A69A),
+  ];
+
+  static const List<String> labels = [
+    'Cyan',
+    'Purple',
+    'Ruby',
+    'Amber',
+    'Teal',
+  ];
+
+  static Color colorAt(int index) =>
+      swatches[index.clamp(0, swatches.length - 1)];
+
+  static String labelAt(int index) =>
+      labels[index.clamp(0, labels.length - 1)];
+}
+

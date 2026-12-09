@@ -4,10 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:carrom_game/app.dart';
+import 'package:carrom_game/core/challenges.dart';
 import 'package:carrom_game/core/constants.dart';
+import 'package:carrom_game/core/settings.dart';
 import 'package:carrom_game/game/carrom_game.dart';
 import 'package:carrom_game/game/components/coin.dart';
 import 'package:carrom_game/game/components/pocket.dart';
+import 'package:carrom_game/game/components/pocket_drop.dart';
 import 'package:carrom_game/game/components/striker.dart';
 import 'package:carrom_game/game/logic/rules_engine.dart';
 import 'package:carrom_game/game/logic/turn_manager.dart';
@@ -245,6 +248,142 @@ void main() {
       }
     }
     expect(container.read(turnManagerProvider).phase, TurnPhase.positioning);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Pocket drop animation, floating popup & mid-match Resume snapshot work cleanly', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const CarromApp(home: GameScreen()),
+      ),
+    );
+
+    final game = tester
+        .widget<GameWidget<CarromGame>>(find.byType(GameWidget<CarromGame>))
+        .game!;
+    await tester.runAsync(() => game.loaded);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    // Pocket a coin programmatically -> drop animation & floating score popup spawn cleanly.
+    final whiteCoin =
+        game.world.children.whereType<Coin>().firstWhere((c) => c.coinType == CoinType.white);
+    game.onCoinEnteredPocket(
+      whiteCoin,
+      Vector2(-GameConstants.pocketCenterOffsetWorld, -GameConstants.pocketCenterOffsetWorld),
+    );
+    await tester.pump(const Duration(milliseconds: 30));
+
+    expect(game.world.children.whereType<PocketDropEffectComponent>(), isNotEmpty);
+    expect(game.world.children.whereType<FloatingScorePopup>(), isNotEmpty);
+
+    // Let animations complete and shoot cleanly so a mid-match snapshot is persisted.
+    for (var i = 0; i < 80; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    final striker = game.world.children.whereType<Striker>().single;
+    final downPull = striker.body.position + Vector2(0.0, 1.3);
+    game.onBoardDragStart(striker.body.position.clone());
+    game.onBoardDragUpdate(downPull);
+    game.onBoardDragEnd();
+    for (var i = 0; i < 360; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      if (container.read(turnManagerProvider).turnNumber >= 2 &&
+          container.read(turnManagerProvider).phase == TurnPhase.positioning) {
+        break;
+      }
+    }
+
+    final saved = container.read(settingsProvider).savedMatch;
+    expect(saved, isNotNull);
+    expect(saved!.coins.length, lessThan(19));
+
+    // Pump fresh GameScreen from resumeSavedMatch and verify custom coin count restores!
+    container.read(turnManagerProvider.notifier).resumeSavedMatch(saved);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const CarromApp(home: GameScreen()),
+      ),
+    );
+    final resumedGame = tester
+        .widget<GameWidget<CarromGame>>(find.byType(GameWidget<CarromGame>))
+        .game!;
+    await tester.runAsync(() => resumedGame.loaded);
+    await tester.pump();
+    expect(
+      resumedGame.world.children.whereType<Coin>().length,
+      saved.coins.length,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Practice Drill loads custom coin rack, keeps Player 1 active & disables turn countdown', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    final drill = CarromChallenges.catalog.first;
+    container.read(turnManagerProvider.notifier).startChallenge(drill);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const CarromApp(home: GameScreen()),
+      ),
+    );
+    final game = tester
+        .widget<GameWidget<CarromGame>>(find.byType(GameWidget<CarromGame>))
+        .game!;
+    await tester.runAsync(() => game.loaded);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(
+      game.world.children.whereType<Coin>().length,
+      drill.coins.length,
+    );
+    expect(container.read(turnManagerProvider).isPracticeDrill, isTrue);
+    expect(container.read(turnManagerProvider.notifier).timer.isRunning.value, isFalse);
+
+    // Shoot & miss: turn remains PlayerId.player1 and shots counter increments!
+    final striker = game.world.children.whereType<Striker>().single;
+    game.onBoardDragStart(striker.body.position.clone());
+    game.onBoardDragUpdate(striker.body.position + Vector2(0.0, 0.8));
+    game.onBoardDragEnd();
+    for (var i = 0; i < 360; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      if (container.read(turnManagerProvider).gameState.player1Shots >= 1 &&
+          container.read(turnManagerProvider).phase == TurnPhase.positioning) {
+        break;
+      }
+    }
+
+    final postState = container.read(turnManagerProvider);
+    expect(postState.gameState.player1Shots, 1);
+    expect(postState.currentPlayer, PlayerId.player1);
     expect(tester.takeException(), isNull);
   });
 }

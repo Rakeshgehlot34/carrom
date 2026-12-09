@@ -240,7 +240,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
         matchesPlayed: settings.matchesPlayed,
         isCurrentUser: false,
         trophy: ProfileTrophies.defaultTrophy,
-        accent: AppTheme.player2Accent,
+        accent: ProfileColorPresets.colorAt(settings.player2AvatarColorIndex),
       ),
     ]..sort((a, b) => b.wins.compareTo(a.wins));
 

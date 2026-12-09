@@ -100,6 +100,36 @@ enum TurnPhase {
   gameOver,
 }
 
+/// Computer opponent skill presets.
+enum ComputerDifficulty {
+  /// Coarse baseline scan, mild aim jitter, skips cushion banks.
+  easy,
+
+  /// Balanced scan and safety checks (default).
+  medium,
+
+  /// High-precision baseline scan, bank shots, zero artificial jitter.
+  pro,
+}
+
+/// Scoring & win-condition rule variant for Carrom matches.
+enum CarromRuleset {
+  /// Points table: White = 20, Black = 10, Queen = 50; any pocket scores for shooter.
+  freestylePoints,
+
+  /// Traditional Black & White: P1 clears White, P2 clears Black; Queen gives +3 pts bonus.
+  classicBlackWhite,
+}
+
+/// Match series length.
+enum MatchFormat {
+  /// Single standalone game.
+  singleMatch,
+
+  /// First player/team to win 2 games wins the series.
+  bestOfThree,
+}
+
 /// Starting board position for a coin in Forge2D world coordinates.
 class CoinPlacement {
   const CoinPlacement({

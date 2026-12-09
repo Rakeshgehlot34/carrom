@@ -13,15 +13,21 @@ class ResultDialog extends StatelessWidget {
     required this.matchState,
     required this.onRematch,
     required this.onHome,
+    this.onNextRound,
+    this.onNewSeries,
     this.player1Name = GameConstants.defaultPlayer1Name,
     this.player2Name = GameConstants.defaultPlayer2Name,
+    this.player2Accent = AppTheme.player2Accent,
   });
 
   final GameMatchState matchState;
   final VoidCallback onRematch;
   final VoidCallback onHome;
+  final VoidCallback? onNextRound;
+  final VoidCallback? onNewSeries;
   final String player1Name;
   final String player2Name;
+  final Color player2Accent;
 
   @override
   Widget build(BuildContext context) {
@@ -49,22 +55,30 @@ class ResultDialog extends StatelessWidget {
     final p1ColorLabel = game.player1Color.displayLabel;
     final p2ColorLabel = game.player2Color.displayLabel;
 
+    final queenBonus = RulesEngine.queenPoints(game.ruleset);
     final String queenSummary;
     if (game.queenStatus == QueenStatus.covered && game.queenOwner != null) {
       final holderName =
           game.queenOwner == PlayerId.player1 ? player1Name : player2Name;
-      queenSummary = 'Queen: $holderName (+${GameConstants.queenPoints})';
+      queenSummary = 'Queen: $holderName (+$queenBonus)';
     } else {
       queenSummary = 'Queen: Unclaimed';
     }
+    final series = matchState.series;
+    final seriesWinnerName = series.seriesWinner == PlayerId.player1
+        ? player1Name
+        : player2Name;
 
     return ColoredBox(
       color: const Color(0xAA070A0F),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 356),
+          constraints: BoxConstraints(
+            maxWidth: 356,
+            maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+          ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             child: Material(
               color: AppTheme.hudSurface,
               elevation: 16,
@@ -72,12 +86,17 @@ class ResultDialog extends StatelessWidget {
                 borderRadius: BorderRadius.circular(20),
                 side: const BorderSide(color: AppTheme.queenGold, width: 1.5),
               ),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
                       width: 56,
                       height: 56,
                       decoration: BoxDecoration(
@@ -126,6 +145,43 @@ class ResultDialog extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
+                    if (series.isSeries) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        key: const ValueKey<String>('result_series_banner'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (series.isSeriesOver
+                                  ? AppTheme.queenGold
+                                  : AppTheme.strikerRim)
+                              .withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: (series.isSeriesOver
+                                    ? AppTheme.queenGold
+                                    : AppTheme.strikerRim)
+                                .withValues(alpha: 0.6),
+                          ),
+                        ),
+                        child: Text(
+                          series.isSeriesOver
+                              ? 'SERIES CHAMPION: $seriesWinnerName (${series.player1Wins}–${series.player2Wins})'
+                              : 'Round ${series.roundNumber} of 3 • Series Score: ${series.player1Wins}–${series.player2Wins}',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: series.isSeriesOver
+                                ? AppTheme.queenGold
+                                : AppTheme.strikerRim,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
                     if (matchState.newlyUnlockedTrophies.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       Container(
@@ -187,6 +243,10 @@ class ResultDialog extends StatelessWidget {
                           'Pocketed: ${game.totalPocketedBy(PlayerId.player1)} • ${game.clearedOwnCount(PlayerId.player1)}/9',
                       hasQueen: game.queenStatus == QueenStatus.covered &&
                           game.queenOwner == PlayerId.player1,
+                      queenBonus: queenBonus,
+                      shots: game.player1Shots,
+                      fouls: game.player1Fouls,
+                      accentColor: AppTheme.queenGold,
                       points: game.player1Score,
                       isWinner: winner == PlayerId.player1 || isDraw,
                     ),
@@ -197,10 +257,18 @@ class ResultDialog extends StatelessWidget {
                           'Pocketed: ${game.totalPocketedBy(PlayerId.player2)} • ${game.clearedOwnCount(PlayerId.player2)}/9',
                       hasQueen: game.queenStatus == QueenStatus.covered &&
                           game.queenOwner == PlayerId.player2,
+                      queenBonus: queenBonus,
+                      shots: game.player2Shots,
+                      fouls: game.player2Fouls,
+                      accentColor: player2Accent,
                       points: game.player2Score,
                       isWinner: winner == PlayerId.player2 || isDraw,
                     ),
-                    const SizedBox(height: 20),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
                     Row(
                       children: [
                         Expanded(
@@ -224,7 +292,12 @@ class ResultDialog extends StatelessWidget {
                         const SizedBox(width: 12),
                         Expanded(
                           child: FilledButton(
-                            onPressed: onRematch,
+                            key: const ValueKey<String>('result_primary_btn'),
+                            onPressed: series.isSeries
+                                ? (series.isSeriesOver
+                                    ? (onNewSeries ?? onRematch)
+                                    : (onNextRound ?? onRematch))
+                                : onRematch,
                             style: FilledButton.styleFrom(
                               backgroundColor: AppTheme.queenGold,
                               foregroundColor: const Color(0xFF14181F),
@@ -233,19 +306,27 @@ class ResultDialog extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                            child: const Column(
+                            child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  'Rematch',
-                                  style: TextStyle(
+                                  series.isSeries
+                                      ? (series.isSeriesOver
+                                          ? 'New Series'
+                                          : 'Next Round')
+                                      : 'Rematch',
+                                  style: const TextStyle(
                                     fontWeight: FontWeight.w800,
                                     fontSize: 14.5,
                                   ),
                                 ),
                                 Text(
-                                  'Swap colors',
-                                  style: TextStyle(
+                                  series.isSeries
+                                      ? (series.isSeriesOver
+                                          ? 'Best of 3'
+                                          : 'Round ${series.roundNumber + 1} • Swap')
+                                      : 'Swap colors',
+                                  style: const TextStyle(
                                     fontWeight: FontWeight.w700,
                                     fontSize: 10.5,
                                   ),
@@ -272,6 +353,10 @@ class _ScoreSummaryRow extends StatelessWidget {
     required this.label,
     required this.coins,
     required this.hasQueen,
+    required this.queenBonus,
+    required this.shots,
+    required this.fouls,
+    required this.accentColor,
     required this.points,
     required this.isWinner,
   });
@@ -279,6 +364,10 @@ class _ScoreSummaryRow extends StatelessWidget {
   final String label;
   final String coins;
   final bool hasQueen;
+  final int queenBonus;
+  final int shots;
+  final int fouls;
+  final Color accentColor;
   final int points;
   final bool isWinner;
 
@@ -291,7 +380,7 @@ class _ScoreSummaryRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isWinner
-              ? AppTheme.queenGold.withValues(alpha: 0.75)
+              ? accentColor.withValues(alpha: 0.78)
               : AppTheme.hudBorder,
         ),
       ),
@@ -312,12 +401,19 @@ class _ScoreSummaryRow extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  hasQueen
-                      ? '$coins • Queen +${GameConstants.queenPoints}'
-                      : coins,
+                  hasQueen ? '$coins • Queen +$queenBonus' : coins,
                   style: const TextStyle(
                     color: AppTheme.textSecondary,
                     fontSize: 11.5,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Shots: $shots • Fouls: $fouls',
+                  style: TextStyle(
+                    color: fouls > 0 ? AppTheme.foulRed : AppTheme.textSecondary,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],

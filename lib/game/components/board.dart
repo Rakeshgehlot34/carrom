@@ -19,6 +19,9 @@ class Board extends BodyComponent<CarromGame> {
 
   PlayerId _activePlayer = PlayerId.player1;
   BoardThemeStyle _theme;
+  Color _player2AccentColor = AppTheme.player2Accent;
+  bool _showBaselineHint = false;
+  double _hintElapsed = 0.0;
 
   // Cached geometry & Paint objects for zero per-frame allocations.
   static const double _halfBoard = GameConstants.worldHalfBoard;
@@ -45,9 +48,10 @@ class Board extends BodyComponent<CarromGame> {
   late final Paint _goldFillPaint;
 
   late final Paint _p1GlowPaint;
-  late final Paint _p2GlowPaint;
+  late Paint _p2GlowPaint;
   late final Paint _p1BaselineTintPaint;
-  late final Paint _p2BaselineTintPaint;
+  late Paint _p2BaselineTintPaint;
+  late final Paint _hintChevronPaint;
   late final Rect _p1GlowRect;
   late final Rect _p2GlowRect;
   late final RRect _p1BaselineRRect;
@@ -61,6 +65,34 @@ class Board extends BodyComponent<CarromGame> {
 
   void setActivePlayer(PlayerId player) {
     _activePlayer = player;
+  }
+
+  /// Toggles the first-time animated `< Slide >` onboarding chevrons.
+  void setShowBaselineHint(bool show) {
+    _showBaselineHint = show;
+  }
+
+  /// Updates the top baseline subtle glow color to match Player 2's chosen swatch.
+  void setPlayer2AccentColor(Color color) {
+    if (_player2AccentColor == color) return;
+    _player2AccentColor = color;
+    if (isLoaded) {
+      _rebuildPlayer2GlowPaints();
+    }
+  }
+
+  void _rebuildPlayer2GlowPaints() {
+    _p2GlowPaint = Paint()
+      ..shader = ui.Gradient.radial(
+        const Offset(0, -GameConstants.baselineYOffsetWorld),
+        _playableHalf * 0.90,
+        [
+          _player2AccentColor.withValues(alpha: 0.30),
+          _player2AccentColor.withValues(alpha: 0.0),
+        ],
+      );
+    _p2BaselineTintPaint = Paint()
+      ..color = _player2AccentColor.withValues(alpha: 0.22);
   }
 
   /// Updates visual wood, frame, and marking paints without rebuilding physics walls.
@@ -313,15 +345,20 @@ class Board extends BodyComponent<CarromGame> {
         const Offset(0, -GameConstants.baselineYOffsetWorld),
         _playableHalf * 0.90,
         [
-          AppTheme.player2Accent.withValues(alpha: 0.30),
-          AppTheme.player2Accent.withValues(alpha: 0.0),
+          _player2AccentColor.withValues(alpha: 0.30),
+          _player2AccentColor.withValues(alpha: 0.0),
         ],
       );
 
     _p1BaselineTintPaint = Paint()
       ..color = AppTheme.strikerRim.withValues(alpha: 0.22);
-    _p2BaselineTintPaint = Paint()
-      ..color = AppTheme.player2Accent.withValues(alpha: 0.22);
+    _rebuildPlayer2GlowPaints();
+
+    _hintChevronPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.055
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
 
     // Subtle organic wood grain lines cached once.
     _grainPaths = <Path>[];
@@ -458,6 +495,14 @@ class Board extends BodyComponent<CarromGame> {
   }
 
   @override
+  void update(double dt) {
+    super.update(dt);
+    if (_showBaselineHint) {
+      _hintElapsed += dt;
+    }
+  }
+
+  @override
   void render(Canvas canvas) {
     final cached = _staticBoardPicture;
     if (cached != null) {
@@ -474,7 +519,46 @@ class Board extends BodyComponent<CarromGame> {
       canvas.drawRect(_p2GlowRect, _p2GlowPaint);
       canvas.drawRRect(_p2BaselineRRect, _p2BaselineTintPaint);
     }
+    if (_showBaselineHint) {
+      _renderBaselineHintChevrons(canvas);
+    }
     canvas.restore();
+  }
+
+  void _renderBaselineHintChevrons(Canvas canvas) {
+    final wave = math.sin(_hintElapsed * 3.8);
+    final shift = wave * 0.09;
+    final alpha = 0.42 + 0.40 * (0.5 + 0.5 * wave);
+    final y = _activePlayer == PlayerId.player1
+        ? GameConstants.baselineYOffsetWorld
+        : -GameConstants.baselineYOffsetWorld;
+    _hintChevronPaint.color = AppTheme.strikerRim.withValues(alpha: alpha);
+
+    // Left '<' chevron.
+    final lx = -1.25 - shift;
+    canvas.drawLine(
+      Offset(lx + 0.16, y - 0.14),
+      Offset(lx, y),
+      _hintChevronPaint,
+    );
+    canvas.drawLine(
+      Offset(lx, y),
+      Offset(lx + 0.16, y + 0.14),
+      _hintChevronPaint,
+    );
+
+    // Right '>' chevron.
+    final rx = 1.25 + shift;
+    canvas.drawLine(
+      Offset(rx - 0.16, y - 0.14),
+      Offset(rx, y),
+      _hintChevronPaint,
+    );
+    canvas.drawLine(
+      Offset(rx, y),
+      Offset(rx - 0.16, y + 0.14),
+      _hintChevronPaint,
+    );
   }
 
   void _drawBaseline(

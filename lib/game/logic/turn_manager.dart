@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:carrom_game/core/challenges.dart';
 import 'package:carrom_game/core/constants.dart';
 import 'package:carrom_game/core/profile_trophies.dart';
 import 'package:carrom_game/core/settings.dart';
@@ -114,6 +115,10 @@ class GameMatchState {
   GameMatchState({
     GameState? gameState,
     this.gameMode = GameMode.twoPlayer,
+    this.computerDifficulty = ComputerDifficulty.medium,
+    this.series = const MatchSeriesState(),
+    this.activeChallenge,
+    this.challengeResult,
     this.phase = TurnPhase.positioning,
     this.turnNumber = 1,
     this.isPaused = false,
@@ -133,6 +138,10 @@ class GameMatchState {
 
   final GameState gameState;
   final GameMode gameMode;
+  final ComputerDifficulty computerDifficulty;
+  final MatchSeriesState series;
+  final CarromChallenge? activeChallenge;
+  final ChallengeEvaluation? challengeResult;
   final TurnPhase phase;
   final int turnNumber;
   final bool isPaused;
@@ -173,6 +182,7 @@ class GameMatchState {
   PlayerId? get winner => gameState.gameOver?.winner;
   bool get isDraw => gameState.gameOver?.isDraw ?? false;
   bool get isGameOver => phase == TurnPhase.gameOver || gameState.isGameOver;
+  bool get isPracticeDrill => activeChallenge != null;
   bool get isComputerMode => gameMode == GameMode.vsComputer;
   bool get isTeamMode => gameMode == GameMode.team;
   bool get isComputerTurn =>
@@ -185,6 +195,12 @@ class GameMatchState {
   GameMatchState copyWith({
     GameState? gameState,
     GameMode? gameMode,
+    ComputerDifficulty? computerDifficulty,
+    MatchSeriesState? series,
+    CarromChallenge? activeChallenge,
+    bool clearActiveChallenge = false,
+    ChallengeEvaluation? challengeResult,
+    bool clearChallengeResult = false,
     TurnPhase? phase,
     int? turnNumber,
     bool? isPaused,
@@ -203,6 +219,14 @@ class GameMatchState {
     return GameMatchState(
       gameState: gameState ?? this.gameState,
       gameMode: gameMode ?? this.gameMode,
+      computerDifficulty: computerDifficulty ?? this.computerDifficulty,
+      series: series ?? this.series,
+      activeChallenge: clearActiveChallenge
+          ? null
+          : (activeChallenge ?? this.activeChallenge),
+      challengeResult: clearChallengeResult
+          ? null
+          : (challengeResult ?? this.challengeResult),
       phase: phase ?? this.phase,
       turnNumber: turnNumber ?? this.turnNumber,
       isPaused: isPaused ?? this.isPaused,
@@ -237,6 +261,7 @@ class TurnManager extends Notifier<GameMatchState> {
 
   bool _isDisposed = false;
   GameSettings _cachedSettings = const GameSettings();
+  List<SavedCoinState>? _pendingResumeCoins;
 
   bool get _inactive => _isDisposed || !ref.mounted;
 
@@ -296,7 +321,12 @@ class TurnManager extends Notifier<GameMatchState> {
   }
 
   void startTurnTimer({bool reset = true}) {
-    if (_inactive || state.isGameOver || state.isPaused) return;
+    if (_inactive ||
+        state.isGameOver ||
+        state.isPaused ||
+        state.isPracticeDrill) {
+      return;
+    }
     if (!_settings.timerEnabled) {
       timer.reset();
       return;
@@ -314,7 +344,12 @@ class TurnManager extends Notifier<GameMatchState> {
   }
 
   void resumeTurnTimer() {
-    if (_inactive || state.isPaused || state.isGameOver) return;
+    if (_inactive ||
+        state.isPaused ||
+        state.isGameOver ||
+        state.isPracticeDrill) {
+      return;
+    }
     if (!_settings.timerEnabled) return;
     if (state.phase == TurnPhase.positioning ||
         state.phase == TurnPhase.aiming) {
@@ -430,6 +465,50 @@ class TurnManager extends Notifier<GameMatchState> {
       team2PartnerName: settings.team2Player2Name,
     );
 
+    if (state.activeChallenge != null) {
+      final challenge = state.activeChallenge!;
+      final drillGameState = outcome.nextState.copyWith(
+        currentPlayer: PlayerId.player1,
+        breaker: PlayerId.player1,
+      );
+      final eval = challenge.evaluate(drillGameState);
+      if (eval.isFinished && eval.isSuccess) {
+        ref.read(settingsProvider.notifier).recordChallengeStars(
+              challenge.id,
+              eval.starsEarned,
+            );
+      }
+      final drillBanner = OutcomeBanner(
+        message: eval.isFinished
+            ? (eval.isSuccess
+                ? 'Drill Complete! ${'★' * eval.starsEarned}'
+                : 'Drill Failed — Try Again')
+            : 'Shot ${eval.shotsUsed}/${challenge.maxShots} • ${outcome.lastAction}',
+        kind: eval.isSuccess ? BannerKind.queenCovered : BannerKind.foul,
+        targetPlayer: PlayerId.player1,
+        isHeavyHaptic: eval.isFinished && !eval.isSuccess,
+      );
+      _commitState(
+        GameMatchState(
+          gameState: drillGameState.copyWith(clearGameOver: !eval.isFinished),
+          gameMode: GameMode.twoPlayer,
+          activeChallenge: challenge,
+          challengeResult: eval.isFinished ? eval : null,
+          phase: eval.isFinished ? TurnPhase.gameOver : TurnPhase.positioning,
+          turnNumber: state.turnNumber + 1,
+          isPaused: state.isPaused,
+          lastAction: eval.isFinished
+              ? (eval.failureReason ?? 'Drill completed in ${eval.shotsUsed} shots')
+              : outcome.lastAction,
+          primaryBanner: drillBanner,
+          secondaryBanners: const [],
+          turnBannerSeq: state.turnBannerSeq + 1,
+        ),
+      );
+      timer.reset();
+      return outcome;
+    }
+
     final p1Fouled = state.player1FouledInMatch ||
         (outcome.isFoul && report.shooter == PlayerId.player1);
     final p2Fouled = state.player2FouledInMatch ||
@@ -478,7 +557,12 @@ class TurnManager extends Notifier<GameMatchState> {
             player1Score: result.player1Score,
             historyEntry: historyEntry,
           );
+      ref.read(settingsProvider.notifier).clearSavedMatchSnapshot();
     }
+
+    final nextSeries = outcome.gameOver != null
+        ? state.series.advanceAfterRound(outcome.gameOver!)
+        : state.series;
 
     final primary = outcome.banners.isNotEmpty ? outcome.banners.first : null;
     final secondary = outcome.banners.length > 1
@@ -492,6 +576,8 @@ class TurnManager extends Notifier<GameMatchState> {
     final nextMatchState = GameMatchState(
       gameState: outcome.nextState,
       gameMode: state.gameMode,
+      computerDifficulty: state.computerDifficulty,
+      series: nextSeries,
       phase: nextPhase,
       turnNumber: state.turnNumber + 1,
       isPaused: state.isPaused,
@@ -552,9 +638,18 @@ class TurnManager extends Notifier<GameMatchState> {
     final p2Fouled = state.player2FouledInMatch ||
         (outcome.isFoul && state.currentPlayer == PlayerId.player2);
 
+    final nextSeries = outcome.gameOver != null
+        ? state.series.advanceAfterRound(outcome.gameOver!)
+        : state.series;
+    if (outcome.gameOver != null && !_inactive) {
+      ref.read(settingsProvider.notifier).clearSavedMatchSnapshot();
+    }
+
     final nextMatchState = GameMatchState(
       gameState: outcome.nextState,
       gameMode: state.gameMode,
+      computerDifficulty: state.computerDifficulty,
+      series: nextSeries,
       phase: outcome.gameOver != null ? TurnPhase.gameOver : TurnPhase.positioning,
       turnNumber: state.turnNumber + 1,
       isPaused: state.isPaused,
@@ -589,13 +684,25 @@ class TurnManager extends Notifier<GameMatchState> {
   void resetMatch({
     bool swapColorsAndBreaker = false,
     GameMode? gameMode,
+    CarromRuleset? ruleset,
+    MatchFormat? matchFormat,
+    ComputerDifficulty? computerDifficulty,
+    bool advanceSeriesRound = false,
   }) {
     if (_inactive) return;
+    _pendingResumeCoins = null;
     final settings = _settings;
     final activeMode = gameMode ?? state.gameMode;
+    final activeDifficulty =
+        computerDifficulty ?? settings.preferredComputerDifficulty;
     final freshGame = swapColorsAndBreaker
         ? state.gameState.forRematch()
-        : GameState();
+        : GameState(ruleset: ruleset ?? settings.preferredRuleset);
+    final nextSeries = swapColorsAndBreaker
+        ? (advanceSeriesRound ? state.series.startNextRound() : state.series)
+        : MatchSeriesState(
+            format: matchFormat ?? settings.preferredMatchFormat,
+          );
     final breakerName = freshGame.breaker == PlayerId.player1
         ? settings.player1Name
         : _effectivePlayer2Name(settings, activeMode);
@@ -614,6 +721,8 @@ class TurnManager extends Notifier<GameMatchState> {
       GameMatchState(
         gameState: freshGame,
         gameMode: activeMode,
+        computerDifficulty: activeDifficulty,
+        series: nextSeries,
         phase: TurnPhase.positioning,
         turnNumber: 1,
         isPaused: false,
@@ -623,6 +732,7 @@ class TurnManager extends Notifier<GameMatchState> {
         turnBannerSeq: state.turnBannerSeq + 1,
       ),
     );
+    clearSavedMatch();
 
     if (settings.timerEnabled) {
       timer.resetAndStart();
@@ -630,7 +740,125 @@ class TurnManager extends Notifier<GameMatchState> {
       timer.reset();
     }
   }
+
+  /// Restores an in-progress match snapshot saved after a settled shot.
+  void resumeSavedMatch(SavedMatchSnapshot snapshot) {
+    if (_inactive) return;
+    _pendingResumeCoins = List<SavedCoinState>.from(snapshot.coins);
+    final active = snapshot.gameState.currentPlayer;
+    final bannerName = active == PlayerId.player1
+        ? snapshot.player1Name
+        : (snapshot.gameMode == GameMode.vsComputer
+            ? GameConstants.computerPlayerName
+            : snapshot.player2Name);
+
+    _commitState(
+      GameMatchState(
+        gameState: snapshot.gameState,
+        gameMode: snapshot.gameMode,
+        computerDifficulty: snapshot.computerDifficulty,
+        series: snapshot.series,
+        phase: TurnPhase.positioning,
+        turnNumber: math.max(
+          1,
+          snapshot.gameState.player1Shots + snapshot.gameState.player2Shots + 1,
+        ),
+        isPaused: false,
+        lastAction: snapshot.lastAction,
+        primaryBanner: OutcomeBanner(
+          message: 'Resumed • $bannerName\'s turn',
+          kind: BannerKind.turnSwitched,
+          targetPlayer: active,
+        ),
+        secondaryBanners: const [],
+        turnBannerSeq: state.turnBannerSeq + 1,
+      ),
+    );
+
+    if (_settings.timerEnabled) {
+      timer.resetAndStart();
+    } else {
+      timer.reset();
+    }
+  }
+
+  /// Returns and clears any queued board coin coordinates for a resumed match.
+  List<SavedCoinState>? consumePendingResumeCoins() {
+    final pending = _pendingResumeCoins;
+    _pendingResumeCoins = null;
+    return pending;
+  }
+
+  /// Begins a curated solo practice or trick-shot drill.
+  void startChallenge(CarromChallenge challenge) {
+    if (_inactive) return;
+    _pendingResumeCoins = null;
+    final initialState = challenge.buildInitialGameState();
+    _commitState(
+      GameMatchState(
+        gameState: initialState,
+        gameMode: GameMode.twoPlayer,
+        activeChallenge: challenge,
+        phase: TurnPhase.positioning,
+        turnNumber: 1,
+        isPaused: false,
+        lastAction: challenge.targetSummary,
+        primaryBanner: OutcomeBanner(
+          message: 'Drill #${challenge.number}: ${challenge.title}',
+          kind: BannerKind.turnSwitched,
+          targetPlayer: PlayerId.player1,
+        ),
+        secondaryBanners: const [],
+        turnBannerSeq: state.turnBannerSeq + 1,
+      ),
+    );
+    timer.reset();
+  }
+
+  /// Persists the current settled board & match snapshot for Resume Match.
+  void saveSettledMatch(List<SavedCoinState> coins) {
+    if (_inactive ||
+        state.isGameOver ||
+        state.isPracticeDrill ||
+        coins.isEmpty) {
+      return;
+    }
+    final s = _settings;
+    final snapshot = SavedMatchSnapshot(
+      gameMode: state.gameMode,
+      computerDifficulty: state.computerDifficulty,
+      gameState: state.gameState,
+      series: state.series,
+      player1Name: s.player1Name,
+      player2Name: s.player2Name,
+      team1PartnerName: s.team1PartnerName,
+      team2Player1Name: s.team2Player1Name,
+      team2Player2Name: s.team2Player2Name,
+      player2AvatarColorIndex: s.player2AvatarColorIndex,
+      coins: coins,
+      lastAction: state.lastAction,
+    );
+    ref.read(settingsProvider.notifier).saveMatchSnapshot(snapshot);
+  }
+
+  void clearSavedMatch() {
+    if (_inactive) return;
+    ref.read(settingsProvider.notifier).clearSavedMatchSnapshot();
+  }
+
+  void markBaselineHintSeen() {
+    if (_inactive) return;
+    ref.read(settingsProvider.notifier).markBaselineHintSeen();
+  }
 }
+
+final activeChallengeProvider = Provider<CarromChallenge?>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.activeChallenge)),
+);
+
+final challengeResultProvider = Provider<ChallengeEvaluation?>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.challengeResult)),
+);
 
 final turnManagerProvider =
     NotifierProvider<TurnManager, GameMatchState>(TurnManager.new);
@@ -641,6 +869,18 @@ final gameStateProvider = Provider<GameState>(
 
 final gameModeProvider = Provider<GameMode>(
   (ref) => ref.watch(turnManagerProvider.select((s) => s.gameMode)),
+);
+
+final matchSeriesProvider = Provider<MatchSeriesState>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.series)),
+);
+
+final rulesetProvider = Provider<CarromRuleset>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.gameState.ruleset)),
+);
+
+final computerDifficultyProvider = Provider<ComputerDifficulty>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.computerDifficulty)),
 );
 
 final currentPlayerProvider = Provider<PlayerId>(

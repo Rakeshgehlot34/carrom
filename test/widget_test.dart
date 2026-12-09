@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:carrom_game/app.dart';
+import 'package:carrom_game/core/challenges.dart';
 import 'package:carrom_game/core/constants.dart';
 import 'package:carrom_game/core/layout.dart';
 import 'package:carrom_game/core/profile_trophies.dart';
@@ -11,6 +14,7 @@ import 'package:carrom_game/core/settings.dart';
 import 'package:carrom_game/game/carrom_game.dart';
 import 'package:carrom_game/game/logic/rules_engine.dart';
 import 'package:carrom_game/game/logic/turn_manager.dart';
+import 'package:carrom_game/ui/challenges_screen.dart';
 import 'package:carrom_game/ui/game_screen.dart';
 import 'package:carrom_game/ui/home_screen.dart';
 import 'package:carrom_game/ui/hud.dart';
@@ -1249,6 +1253,296 @@ void main() {
           lessThanOrEqualTo(metrics.availableHeight),
         );
       }
+    });
+  });
+
+  group('Phase 1-4 UI features responsiveness & integration', () {
+    testWidgets('HomeScreen opens Practice Drills (single top Back button) & Settings shows Edge Aim toggle on 360x640 @ 1.3x', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 640),
+              textScaler: TextScaler.linear(1.3),
+            ),
+            child: const CarromApp(home: HomeScreen()),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const ValueKey<String>('home_challenges_btn')), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('home_challenges_btn')),
+      );
+      await tester.tap(find.byKey(const ValueKey<String>('home_challenges_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(ChallengesScreen), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('challenges_back_btn')), findsOneWidget);
+      // Verify single top-left Back button only (no duplicate bottom Back CTA).
+      expect(find.text('Back'), findsNothing);
+      expect(find.text(CarromChallenges.catalog.first.title), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(
+          ValueKey<String>('challenge_play_${CarromChallenges.catalog.first.id}'),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(GameScreen), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('challenge_header_bar')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Verify SettingsScreen displays and toggles Bottom-Edge Aim Assist cleanly at 360x640 @ 1.3x.
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 640),
+              textScaler: TextScaler.linear(1.3),
+            ),
+            child: const CarromApp(
+              key: ValueKey<String>('settings_screen_app'),
+              home: SettingsScreen(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).compactEdgeAimAssist, isTrue);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey<String>('settings_edge_aim_switch')),
+        200.0,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('settings_edge_aim_switch')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('settings_edge_aim_switch')),
+          matching: find.byType(Switch),
+        ),
+      );
+      await tester.pump();
+      expect(container.read(settingsProvider).compactEdgeAimAssist, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('HomeScreen Resume Match card launches saved snapshot & Setup dialog switches Ruleset, Best-of-3, CPU difficulty & P2 color', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final snapshot = SavedMatchSnapshot(
+        gameMode: GameMode.twoPlayer,
+        computerDifficulty: ComputerDifficulty.medium,
+        gameState: GameState(player1Score: 40, player2Score: 10),
+        series: const MatchSeriesState(),
+        player1Name: 'Aarav',
+        player2Name: 'Rohan',
+        team1PartnerName: 'P3',
+        team2Player1Name: 'P2',
+        team2Player2Name: 'P4',
+        player2AvatarColorIndex: 2,
+        coins: const [SavedCoinState(type: CoinType.white, x: 0.2, y: -0.2)],
+      );
+      SharedPreferences.setMockInitialValues({
+        'carrom_saved_match_snapshot': jsonEncode(snapshot.toJson()),
+      });
+      final prefs = await SharedPreferences.getInstance();
+
+      final container = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const CarromApp(home: HomeScreen()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.byKey(const ValueKey<String>('home_resume_match_card')), findsOneWidget);
+      expect(find.textContaining('40–10'), findsOneWidget);
+
+      // Discard resume card -> disappears cleanly.
+      await tester.tap(find.byKey(const ValueKey<String>('home_discard_resume_btn')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey<String>('home_resume_match_card')), findsNothing);
+
+      // Open Match Setup and configure Classic + Best-of-3 + Ruby color + Pro CPU.
+      await tester.tap(find.byKey(const ValueKey<String>('home_start_game_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      await tester.tap(find.byKey(const ValueKey<String>('mode_vs_computer_btn')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('cpu_diff_pro')));
+      await tester.tap(find.byKey(const ValueKey<String>('setup_ruleset_classic')));
+      await tester.tap(find.byKey(const ValueKey<String>('setup_format_bo3')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('setup_p2_color_2')),
+      );
+      await tester.tap(find.byKey(const ValueKey<String>('setup_p2_color_2')));
+      await tester.tap(find.byKey(const ValueKey<String>('setup_play_direct_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(GameScreen), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('game_series_pill')), findsOneWidget);
+      expect(container.read(computerDifficultyProvider), ComputerDifficulty.pro);
+      expect(container.read(rulesetProvider), CarromRuleset.classicBlackWhite);
+      expect(container.read(matchSeriesProvider).isSeries, isTrue);
+
+      // Pocket own coin + verify pocketed coin tray appears cleanly in HUD without overflow.
+      final notifier = container.read(turnManagerProvider.notifier);
+      notifier.beginShot();
+      notifier.applyShotReport(
+        ShotReport(shooter: PlayerId.player1, pocketedCoins: [CoinType.white]),
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey<String>('hud_pocketed_tray')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Best-of-3 ResultDialog shows Series banner, Next Round & Shots/Fouls breakdown', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(turnManagerProvider.notifier).resetMatch(
+            matchFormat: MatchFormat.bestOfThree,
+            ruleset: CarromRuleset.freestylePoints,
+          );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const CarromApp(home: GameScreen()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // Simulate final winning shot for P1 in Round 1.
+      final notifier = container.read(turnManagerProvider.notifier);
+      notifier.beginShot();
+      notifier.applyShotReport(
+        ShotReport(
+          shooter: PlayerId.player1,
+          queenPocketed: true,
+          pocketedCoins: List.filled(9, CoinType.white),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.byType(ResultDialog), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('result_series_banner')), findsOneWidget);
+      expect(find.text('Next Round'), findsOneWidget);
+      expect(find.textContaining('Shots: 1'), findsWidgets);
+
+      // Tap Next Round -> transitions to Round 2/3 with swapped colors & breaker!
+      await tester.tap(find.byKey(const ValueKey<String>('result_primary_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final r2State = container.read(turnManagerProvider);
+      expect(r2State.series.roundNumber, 2);
+      expect(r2State.series.player1Wins, 1);
+      expect(r2State.player1Color, CoinType.black);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('tapping Resume Saved Match restores state & launches GameScreen cleanly', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final snapshot = SavedMatchSnapshot(
+        gameMode: GameMode.vsComputer,
+        computerDifficulty: ComputerDifficulty.easy,
+        gameState: GameState(player1Score: 60, player2Score: 20),
+        series: const MatchSeriesState(format: MatchFormat.bestOfThree, roundNumber: 2, player1Wins: 1),
+        player1Name: 'Aarav',
+        player2Name: 'Computer',
+        team1PartnerName: 'P3',
+        team2Player1Name: 'P2',
+        team2Player2Name: 'P4',
+        player2AvatarColorIndex: 1,
+        coins: const [
+          SavedCoinState(type: CoinType.white, x: 0.4, y: -0.4),
+          SavedCoinState(type: CoinType.queen, x: 0.0, y: 0.0),
+        ],
+      );
+      SharedPreferences.setMockInitialValues({
+        'carrom_saved_match_snapshot': jsonEncode(snapshot.toJson()),
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const CarromApp(home: HomeScreen()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.byKey(const ValueKey<String>('home_resume_match_card')), findsOneWidget);
+      await tester.tap(find.text('Resume Saved Match'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(GameScreen), findsOneWidget);
+      expect(container.read(turnManagerProvider).player1Score, 60);
+      expect(container.read(computerDifficultyProvider), ComputerDifficulty.easy);
+      expect(tester.takeException(), isNull);
     });
   });
 }

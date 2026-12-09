@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:carrom_game/core/constants.dart';
 import 'package:carrom_game/core/profile_trophies.dart';
-import 'package:carrom_game/game/logic/rules.dart';
+import 'package:carrom_game/game/logic/rules_engine.dart';
 
 /// Immutable user preferences, saved local player names, career winnings, and
 /// equipped profile icon.
@@ -15,6 +15,8 @@ class GameSettings {
     this.vibrationEnabled = GameConstants.defaultVibrationEnabled,
     this.timerEnabled = GameConstants.defaultTimerEnabled,
     this.showAimGuide = GameConstants.defaultShowAimGuide,
+    this.compactEdgeAimAssist = GameConstants.defaultCompactEdgeAimAssist,
+    this.hasSeenBaselineHint = false,
     this.shotSensitivity = GameConstants.defaultShotSensitivity,
     this.player1Name = GameConstants.defaultPlayer1Name,
     this.player2Name = GameConstants.defaultPlayer2Name,
@@ -22,6 +24,10 @@ class GameSettings {
     this.team2Player1Name = GameConstants.defaultTeam2Player1Name,
     this.team2Player2Name = GameConstants.defaultTeam2Player2Name,
     this.preferredGameMode = GameMode.twoPlayer,
+    this.preferredComputerDifficulty = ComputerDifficulty.medium,
+    this.preferredRuleset = CarromRuleset.freestylePoints,
+    this.preferredMatchFormat = MatchFormat.singleMatch,
+    this.player2AvatarColorIndex = 0,
     this.totalWins = 0,
     this.player1Wins = 0,
     this.player2Wins = 0,
@@ -44,12 +50,16 @@ class GameSettings {
     this.selectedBoardThemeId = BoardThemes.defaultId,
     this.selectedStrikerSkinId = StrikerSkins.defaultId,
     this.matchHistory = const [],
+    this.challengeStars = const {},
+    this.savedMatchJson,
   });
 
   final bool soundEnabled;
   final bool vibrationEnabled;
   final bool timerEnabled;
   final bool showAimGuide;
+  final bool compactEdgeAimAssist;
+  final bool hasSeenBaselineHint;
   final double shotSensitivity;
   final String player1Name;
   final String player2Name;
@@ -57,6 +67,10 @@ class GameSettings {
   final String team2Player1Name;
   final String team2Player2Name;
   final GameMode preferredGameMode;
+  final ComputerDifficulty preferredComputerDifficulty;
+  final CarromRuleset preferredRuleset;
+  final MatchFormat preferredMatchFormat;
+  final int player2AvatarColorIndex;
 
   // Persistent career profile stats & trophy selection.
   final int totalWins;
@@ -81,6 +95,21 @@ class GameSettings {
   final String selectedBoardThemeId;
   final String selectedStrikerSkinId;
   final List<MatchHistoryEntry> matchHistory;
+  final Map<String, int> challengeStars;
+  final String? savedMatchJson;
+
+  int get totalChallengeStars =>
+      challengeStars.values.fold<int>(0, (sum, s) => sum + s);
+
+  SavedMatchSnapshot? get savedMatch {
+    final raw = savedMatchJson;
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return SavedMatchSnapshot.fromJson(jsonDecode(raw));
+    } catch (_) {
+      return null;
+    }
+  }
 
   ProfileTrophy get equippedProfileIcon =>
       ProfileTrophies.effectiveEquipped(selectedProfileIconId, totalWins);
@@ -134,6 +163,8 @@ class GameSettings {
     bool? vibrationEnabled,
     bool? timerEnabled,
     bool? showAimGuide,
+    bool? compactEdgeAimAssist,
+    bool? hasSeenBaselineHint,
     double? shotSensitivity,
     String? player1Name,
     String? player2Name,
@@ -141,6 +172,10 @@ class GameSettings {
     String? team2Player1Name,
     String? team2Player2Name,
     GameMode? preferredGameMode,
+    ComputerDifficulty? preferredComputerDifficulty,
+    CarromRuleset? preferredRuleset,
+    MatchFormat? preferredMatchFormat,
+    int? player2AvatarColorIndex,
     int? totalWins,
     int? player1Wins,
     int? player2Wins,
@@ -163,12 +198,17 @@ class GameSettings {
     String? selectedBoardThemeId,
     String? selectedStrikerSkinId,
     List<MatchHistoryEntry>? matchHistory,
+    Map<String, int>? challengeStars,
+    String? savedMatchJson,
+    bool clearSavedMatch = false,
   }) {
     return GameSettings(
       soundEnabled: soundEnabled ?? this.soundEnabled,
       vibrationEnabled: vibrationEnabled ?? this.vibrationEnabled,
       timerEnabled: timerEnabled ?? this.timerEnabled,
       showAimGuide: showAimGuide ?? this.showAimGuide,
+      compactEdgeAimAssist: compactEdgeAimAssist ?? this.compactEdgeAimAssist,
+      hasSeenBaselineHint: hasSeenBaselineHint ?? this.hasSeenBaselineHint,
       shotSensitivity: (shotSensitivity ?? this.shotSensitivity).clamp(
         GameConstants.minShotSensitivity,
         GameConstants.maxShotSensitivity,
@@ -179,6 +219,13 @@ class GameSettings {
       team2Player1Name: team2Player1Name ?? this.team2Player1Name,
       team2Player2Name: team2Player2Name ?? this.team2Player2Name,
       preferredGameMode: preferredGameMode ?? this.preferredGameMode,
+      preferredComputerDifficulty:
+          preferredComputerDifficulty ?? this.preferredComputerDifficulty,
+      preferredRuleset: preferredRuleset ?? this.preferredRuleset,
+      preferredMatchFormat: preferredMatchFormat ?? this.preferredMatchFormat,
+      player2AvatarColorIndex: (player2AvatarColorIndex ??
+              this.player2AvatarColorIndex)
+          .clamp(0, ProfileColorPresets.swatches.length - 1),
       totalWins: math.max(0, totalWins ?? this.totalWins),
       player1Wins: math.max(0, player1Wins ?? this.player1Wins),
       player2Wins: math.max(0, player2Wins ?? this.player2Wins),
@@ -205,6 +252,9 @@ class GameSettings {
       selectedStrikerSkinId:
           selectedStrikerSkinId ?? this.selectedStrikerSkinId,
       matchHistory: List.unmodifiable(matchHistory ?? this.matchHistory),
+      challengeStars: Map.unmodifiable(challengeStars ?? this.challengeStars),
+      savedMatchJson:
+          clearSavedMatch ? null : (savedMatchJson ?? this.savedMatchJson),
     );
   }
 }
@@ -248,6 +298,14 @@ class SettingsNotifier extends Notifier<GameSettings> {
   static const _kBoardThemeId = 'carrom_profile_selected_board_theme_id';
   static const _kStrikerSkinId = 'carrom_profile_selected_striker_skin_id';
   static const _kMatchHistory = 'carrom_profile_match_history';
+  static const _kCompactEdgeAimAssist = 'carrom_compact_edge_aim_assist';
+  static const _kHasSeenBaselineHint = 'carrom_has_seen_baseline_hint';
+  static const _kCpuDifficulty = 'carrom_preferred_cpu_difficulty';
+  static const _kRuleset = 'carrom_preferred_ruleset';
+  static const _kMatchFormat = 'carrom_preferred_match_format';
+  static const _kP2ColorIndex = 'carrom_p2_avatar_color_index';
+  static const _kChallengeStars = 'carrom_challenge_stars';
+  static const _kSavedMatch = 'carrom_saved_match_snapshot';
 
   SharedPreferences? _prefs;
   bool _isDisposed = false;
@@ -320,6 +378,9 @@ class SettingsNotifier extends Notifier<GameSettings> {
       timerEnabled: prefs.getBool(_kTimer) ?? GameConstants.defaultTimerEnabled,
       showAimGuide:
           prefs.getBool(_kAimGuide) ?? GameConstants.defaultShowAimGuide,
+      compactEdgeAimAssist: prefs.getBool(_kCompactEdgeAimAssist) ??
+          GameConstants.defaultCompactEdgeAimAssist,
+      hasSeenBaselineHint: prefs.getBool(_kHasSeenBaselineHint) ?? false,
       shotSensitivity: sensitivity,
       player1Name: GameSettings.sanitizePlayerName(
         prefs.getString(_kP1Name) ?? '',
@@ -341,7 +402,28 @@ class SettingsNotifier extends Notifier<GameSettings> {
         prefs.getString(_kTeam2P2) ?? '',
         GameConstants.defaultTeam2Player2Name,
       ),
-      preferredGameMode: _parseGameMode(prefs.getString(_kGameMode)),
+      preferredGameMode: _parseEnum(
+        GameMode.values,
+        prefs.getString(_kGameMode),
+        GameMode.twoPlayer,
+      ),
+      preferredComputerDifficulty: _parseEnum(
+        ComputerDifficulty.values,
+        prefs.getString(_kCpuDifficulty),
+        ComputerDifficulty.medium,
+      ),
+      preferredRuleset: _parseEnum(
+        CarromRuleset.values,
+        prefs.getString(_kRuleset),
+        CarromRuleset.freestylePoints,
+      ),
+      preferredMatchFormat: _parseEnum(
+        MatchFormat.values,
+        prefs.getString(_kMatchFormat),
+        MatchFormat.singleMatch,
+      ),
+      player2AvatarColorIndex: (prefs.getInt(_kP2ColorIndex) ?? 0)
+          .clamp(0, ProfileColorPresets.swatches.length - 1),
       totalWins: totalWins,
       player1Wins: math.max(0, prefs.getInt(_kP1Wins) ?? 0),
       player2Wins: math.max(0, prefs.getInt(_kP2Wins) ?? 0),
@@ -364,7 +446,28 @@ class SettingsNotifier extends Notifier<GameSettings> {
       selectedBoardThemeId: validBoardId,
       selectedStrikerSkinId: validStrikerId,
       matchHistory: history,
+      challengeStars: _decodeChallengeStars(prefs.getString(_kChallengeStars)),
+      savedMatchJson: prefs.getString(_kSavedMatch),
     );
+  }
+
+  Map<String, int> _decodeChallengeStars(String? rawJson) {
+    if (rawJson == null || rawJson.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map) return const {};
+      final result = <String, int>{};
+      for (final entry in decoded.entries) {
+        final key = entry.key;
+        final val = entry.value;
+        if (key is String && val is num) {
+          result[key] = val.toInt().clamp(0, 3);
+        }
+      }
+      return Map.unmodifiable(result);
+    } catch (_) {
+      return const {};
+    }
   }
 
   List<MatchHistoryEntry> _decodeHistory(String? rawJson) {
@@ -427,6 +530,21 @@ class SettingsNotifier extends Notifier<GameSettings> {
         _kMatchHistory,
         jsonEncode([for (final e in next.matchHistory) e.toJson()]),
       );
+      await prefs.setBool(_kCompactEdgeAimAssist, next.compactEdgeAimAssist);
+      await prefs.setBool(_kHasSeenBaselineHint, next.hasSeenBaselineHint);
+      await prefs.setString(
+        _kCpuDifficulty,
+        next.preferredComputerDifficulty.name,
+      );
+      await prefs.setString(_kRuleset, next.preferredRuleset.name);
+      await prefs.setString(_kMatchFormat, next.preferredMatchFormat.name);
+      await prefs.setInt(_kP2ColorIndex, next.player2AvatarColorIndex);
+      await prefs.setString(_kChallengeStars, jsonEncode(next.challengeStars));
+      if (next.savedMatchJson == null) {
+        await prefs.remove(_kSavedMatch);
+      } else {
+        await prefs.setString(_kSavedMatch, next.savedMatchJson!);
+      }
     } catch (_) {
       // Ignore persistence failures when platform storage is unavailable.
     }
@@ -470,11 +588,52 @@ class SettingsNotifier extends Notifier<GameSettings> {
     _update(state.copyWith(player2Name: cleaned));
   }
 
-  GameMode _parseGameMode(String? raw) {
-    for (final mode in GameMode.values) {
-      if (mode.name == raw) return mode;
+  T _parseEnum<T extends Enum>(List<T> values, String? raw, T fallback) {
+    for (final val in values) {
+      if (val.name == raw) return val;
     }
-    return GameMode.twoPlayer;
+    return fallback;
+  }
+
+  void setCompactEdgeAimAssist(bool value) =>
+      _update(state.copyWith(compactEdgeAimAssist: value));
+
+  void markBaselineHintSeen() {
+    if (!state.hasSeenBaselineHint) {
+      _update(state.copyWith(hasSeenBaselineHint: true));
+    }
+  }
+
+  void setPreferredComputerDifficulty(ComputerDifficulty difficulty) =>
+      _update(state.copyWith(preferredComputerDifficulty: difficulty));
+
+  void setPreferredRuleset(CarromRuleset ruleset) =>
+      _update(state.copyWith(preferredRuleset: ruleset));
+
+  void setPreferredMatchFormat(MatchFormat format) =>
+      _update(state.copyWith(preferredMatchFormat: format));
+
+  void setPlayer2AvatarColorIndex(int index) =>
+      _update(state.copyWith(player2AvatarColorIndex: index));
+
+  void recordChallengeStars(String challengeId, int stars) {
+    if (_isDisposed) return;
+    final clamped = stars.clamp(0, 3);
+    final existing = state.challengeStars[challengeId] ?? 0;
+    if (clamped <= existing) return;
+    final updated = Map<String, int>.from(state.challengeStars)
+      ..[challengeId] = clamped;
+    _update(state.copyWith(challengeStars: updated));
+  }
+
+  void saveMatchSnapshot(SavedMatchSnapshot snapshot) {
+    if (_isDisposed) return;
+    _update(state.copyWith(savedMatchJson: jsonEncode(snapshot.toJson())));
+  }
+
+  void clearSavedMatchSnapshot() {
+    if (_isDisposed || state.savedMatchJson == null) return;
+    _update(state.copyWith(clearSavedMatch: true));
   }
 
   void setTeam1PartnerName(String raw) {
@@ -669,6 +828,10 @@ class SettingsNotifier extends Notifier<GameSettings> {
         selectedBoardThemeId: state.selectedBoardThemeId,
         selectedStrikerSkinId: state.selectedStrikerSkinId,
         matchHistory: state.matchHistory,
+        hasSeenBaselineHint: state.hasSeenBaselineHint,
+        player2AvatarColorIndex: state.player2AvatarColorIndex,
+        challengeStars: state.challengeStars,
+        savedMatchJson: state.savedMatchJson,
       ),
     );
   }
@@ -699,6 +862,7 @@ class SettingsNotifier extends Notifier<GameSettings> {
         selectedBoardThemeId: BoardThemes.defaultId,
         selectedStrikerSkinId: StrikerSkins.defaultId,
         matchHistory: const [],
+        challengeStars: const {},
       ),
     );
   }

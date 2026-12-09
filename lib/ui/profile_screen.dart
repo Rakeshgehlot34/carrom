@@ -1138,8 +1138,12 @@ class _SavedNamesCard extends StatelessWidget {
             ),
             _EditableNameRow(
               key: const ValueKey<String>('edit_saved_name_p2'),
-              roleLabel: '2-Player Rival (Player 2)',
+              roleLabel:
+                  '2-Player Rival (${ProfileColorPresets.labelAt(settings.player2AvatarColorIndex)})',
               name: settings.player2Name,
+              dotColor: ProfileColorPresets.colorAt(
+                settings.player2AvatarColorIndex,
+              ),
               onEdit: onEditP2,
             ),
             _EditableNameRow(
@@ -1174,12 +1178,14 @@ class _EditableNameRow extends StatelessWidget {
     required this.roleLabel,
     required this.name,
     required this.onEdit,
+    this.dotColor,
     this.isLast = false,
   });
 
   final String roleLabel;
   final String name;
   final VoidCallback onEdit;
+  final Color? dotColor;
   final bool isLast;
 
   @override
@@ -1197,6 +1203,17 @@ class _EditableNameRow extends StatelessWidget {
         ),
         child: Row(
           children: [
+            if (dotColor != null) ...[
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: dotColor,
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

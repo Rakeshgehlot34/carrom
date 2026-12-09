@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:carrom_game/core/challenges.dart';
 import 'package:carrom_game/core/constants.dart';
 import 'package:carrom_game/core/layout.dart';
+import 'package:carrom_game/core/profile_trophies.dart';
 import 'package:carrom_game/core/settings.dart';
 import 'package:carrom_game/core/theme.dart';
 import 'package:carrom_game/game/carrom_game.dart';
@@ -69,7 +71,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
           },
           onRestart: () {
             Navigator.of(dialogContext).pop();
-            _game.resetMatch(swapColorsAndBreaker: false);
+            final drill = ref.read(activeChallengeProvider);
+            if (drill != null) {
+              _game.startChallenge(drill);
+            } else {
+              _game.resetMatch(swapColorsAndBreaker: false);
+            }
           },
           onQuitToHome: () {
             Navigator.of(dialogContext).pop();
@@ -97,6 +104,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
   Widget build(BuildContext context) {
     final isGameOver = ref.watch(isGameOverProvider);
     final gameMode = ref.watch(gameModeProvider);
+    final series = ref.watch(matchSeriesProvider);
+    final activeChallenge = ref.watch(activeChallengeProvider);
+    final challengeResult = ref.watch(challengeResultProvider);
 
     return PopScope(
       canPop: false,
@@ -141,27 +151,70 @@ class _GameScreenState extends ConsumerState<GameScreen>
                               child: Row(
                                 children: [
                                   Expanded(
-                                    child: Center(
-                                      child: gameMode == GameMode.vsComputer
-                                          ? PlayerHudBar(
-                                              player: PlayerId.player2,
-                                              layout: layout,
-                                              horizontalMarginOverride: 0,
-                                            )
-                                          : Transform.rotate(
-                                              angle: math.pi,
-                                              child: PlayerHudBar(
-                                                player: PlayerId.player2,
-                                                layout: layout,
-                                                horizontalMarginOverride: 0,
-                                              ),
-                                            ),
-                                    ),
+                                    child: activeChallenge != null
+                                        ? _ChallengeHeaderBar(
+                                            challenge: activeChallenge,
+                                            layout: layout,
+                                          )
+                                        : Center(
+                                            child: gameMode ==
+                                                    GameMode.vsComputer
+                                                ? PlayerHudBar(
+                                                    player: PlayerId.player2,
+                                                    layout: layout,
+                                                    horizontalMarginOverride: 0,
+                                                  )
+                                                : Transform.rotate(
+                                                    angle: math.pi,
+                                                    child: PlayerHudBar(
+                                                      player: PlayerId.player2,
+                                                      layout: layout,
+                                                      horizontalMarginOverride:
+                                                          0,
+                                                    ),
+                                                  ),
+                                          ),
                                   ),
                                   const SizedBox(width: 8),
-                                  _PauseCornerButton(
-                                    size: pauseSize,
-                                    onPressed: _openPauseMenu,
+                                  Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _PauseCornerButton(
+                                        size: pauseSize,
+                                        onPressed: _openPauseMenu,
+                                      ),
+                                      if (series.isSeries) ...[
+                                        const SizedBox(height: 3),
+                                        Container(
+                                          key: const ValueKey<String>(
+                                            'game_series_pill',
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 1.5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.hudSurface,
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            border: Border.all(
+                                              color: AppTheme.queenGold
+                                                  .withValues(alpha: 0.55),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            'R${series.roundNumber}/3 • ${series.player1Wins}-${series.player2Wins}',
+                                            style: const TextStyle(
+                                              color: AppTheme.queenGold,
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w800,
+                                              height: 1.05,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ],
                               ),
@@ -188,6 +241,10 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                       ),
                                     ),
                                   ),
+                                  _CompactFinePowerRail(
+                                    game: _game,
+                                    boardSize: layout.boardSize,
+                                  ),
                                   TurnChangeBanner(layout: layout),
                                 ],
                               ),
@@ -212,10 +269,34 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   },
                 ),
               ),
-              if (isGameOver)
+              if (isGameOver && activeChallenge != null && challengeResult != null)
+                _ChallengeResultDialog(
+                  challenge: activeChallenge,
+                  result: challengeResult,
+                  onRetry: () => _game.startChallenge(activeChallenge),
+                  onNext: () {
+                    final next = CarromChallenges.nextAfter(activeChallenge);
+                    if (next != null) {
+                      _game.startChallenge(next);
+                    } else {
+                      _exitToHome();
+                    }
+                  },
+                  onBackToList: _exitToHome,
+                )
+              else if (isGameOver)
                 _GameOverOverlay(
                   onRematch: () {
                     _game.resetMatch(swapColorsAndBreaker: true);
+                  },
+                  onNextRound: () {
+                    _game.resetMatch(
+                      swapColorsAndBreaker: true,
+                      advanceSeriesRound: true,
+                    );
+                  },
+                  onNewSeries: () {
+                    _game.resetMatch(swapColorsAndBreaker: false);
                   },
                   onHome: _exitToHome,
                 ),
@@ -269,13 +350,108 @@ class _PauseCornerButton extends StatelessWidget {
   }
 }
 
+class _CompactFinePowerRail extends ConsumerWidget {
+  const _CompactFinePowerRail({
+    required this.game,
+    required this.boardSize,
+  });
+
+  final CarromGame game;
+  final double boardSize;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final enabled = ref.watch(
+      settingsProvider.select((s) => s.compactEdgeAimAssist),
+    );
+    final phase = ref.watch(turnPhaseProvider);
+    final isComputerTurn = ref.watch(
+      turnManagerProvider.select((s) => s.isComputerTurn),
+    );
+    final power = ref.watch(
+      turnManagerProvider.select((s) => s.aimPower),
+    );
+    final isCanceling = ref.watch(
+      turnManagerProvider.select((s) => s.isCancelingAim),
+    );
+
+    if (!enabled ||
+        phase != TurnPhase.aiming ||
+        isComputerTurn ||
+        isCanceling) {
+      return const SizedBox.shrink();
+    }
+
+    final barHeight = (boardSize * 0.34).clamp(96.0, 152.0);
+    return Positioned(
+      right: 4,
+      child: IgnorePointer(
+        ignoring: false,
+        child: Container(
+          key: const ValueKey<String>('compact_power_rail'),
+          width: 32,
+          height: barHeight,
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(
+            color: AppTheme.backgroundDark.withValues(alpha: 0.78),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: AppTheme.queenGold.withValues(alpha: 0.65),
+              width: 1.1,
+            ),
+          ),
+          child: Column(
+            children: [
+              Text(
+                '${(power * 100).round()}',
+                style: const TextStyle(
+                  color: AppTheme.queenGold,
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              Expanded(
+                child: RotatedBox(
+                  quarterTurns: 3,
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 4,
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 6,
+                      ),
+                      overlayShape: SliderComponentShape.noOverlay,
+                      activeTrackColor: power > 0.75
+                          ? AppTheme.foulRed
+                          : AppTheme.queenGold,
+                      inactiveTrackColor: AppTheme.hudBorder,
+                      thumbColor: Colors.white,
+                    ),
+                    child: Slider(
+                      value: power.clamp(0.0, 1.0),
+                      onChanged: game.setFineAimPower,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _GameOverOverlay extends ConsumerWidget {
   const _GameOverOverlay({
     required this.onRematch,
+    required this.onNextRound,
+    required this.onNewSeries,
     required this.onHome,
   });
 
   final VoidCallback onRematch;
+  final VoidCallback onNextRound;
+  final VoidCallback onNewSeries;
   final VoidCallback onHome;
 
   @override
@@ -299,8 +475,234 @@ class _GameOverOverlay extends ConsumerWidget {
       matchState: matchState,
       player1Name: p1Label,
       player2Name: p2Label,
+      player2Accent: ProfileColorPresets.colorAt(
+        settings.player2AvatarColorIndex,
+      ),
       onRematch: onRematch,
+      onNextRound: onNextRound,
+      onNewSeries: onNewSeries,
       onHome: onHome,
+    );
+  }
+}
+
+class _ChallengeHeaderBar extends ConsumerWidget {
+  const _ChallengeHeaderBar({
+    required this.challenge,
+    required this.layout,
+  });
+
+  final CarromChallenge challenge;
+  final BoardLayoutMetrics layout;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shots = ref.watch(
+      turnManagerProvider.select((s) => s.gameState.player1Shots),
+    );
+    return Container(
+      key: const ValueKey<String>('challenge_header_bar'),
+      height: layout.playerHudHeight * 0.86,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppTheme.hudSurfaceActive,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppTheme.strikerRim.withValues(alpha: 0.7),
+          width: 1.4,
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Drill #${challenge.number}: ${challenge.title}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text(
+                  challenge.targetSummary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppTheme.textSecondary,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppTheme.backgroundDark,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppTheme.hudBorder),
+            ),
+            child: Text(
+              '$shots/${challenge.maxShots}',
+              style: const TextStyle(
+                color: AppTheme.queenGold,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChallengeResultDialog extends StatelessWidget {
+  const _ChallengeResultDialog({
+    required this.challenge,
+    required this.result,
+    required this.onRetry,
+    required this.onNext,
+    required this.onBackToList,
+  });
+
+  final CarromChallenge challenge;
+  final ChallengeEvaluation result;
+  final VoidCallback onRetry;
+  final VoidCallback onNext;
+  final VoidCallback onBackToList;
+
+  @override
+  Widget build(BuildContext context) {
+    final nextDrill = CarromChallenges.nextAfter(challenge);
+    final success = result.isSuccess;
+
+    return ColoredBox(
+      color: const Color(0xAA070A0F),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 344),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            child: Material(
+              key: const ValueKey<String>('challenge_result_dialog'),
+              color: AppTheme.hudSurface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(
+                  color: success ? AppTheme.queenGold : AppTheme.foulRed,
+                  width: 1.5,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (var i = 1; i <= 3; i++)
+                          Icon(
+                            Icons.star_rounded,
+                            size: 34,
+                            color: i <= result.starsEarned
+                                ? AppTheme.queenGold
+                                : AppTheme.hudBorder,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      success ? 'Drill Complete!' : 'Try Again',
+                      style: const TextStyle(
+                        color: AppTheme.textPrimary,
+                        fontSize: 21,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      success
+                          ? '${challenge.title} cleared in ${result.shotsUsed} shot${result.shotsUsed == 1 ? '' : 's'}'
+                          : (result.failureReason ?? challenge.hint),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: onBackToList,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppTheme.textPrimary,
+                              side: const BorderSide(color: AppTheme.hudBorder),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: const Text('Drills'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton(
+                            key: const ValueKey<String>('challenge_retry_btn'),
+                            onPressed: onRetry,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppTheme.strikerRim,
+                              side: const BorderSide(color: AppTheme.strikerRim),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: const Text('Retry'),
+                          ),
+                        ),
+                        if (success && nextDrill != null) ...[
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: FilledButton(
+                              key: const ValueKey<String>('challenge_next_btn'),
+                              onPressed: onNext,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppTheme.queenGold,
+                                foregroundColor: AppTheme.primaryButtonText,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 12),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              child: const Text('Next'),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

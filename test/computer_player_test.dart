@@ -181,5 +181,56 @@ void main() {
       expect(container.read(settingsProvider).matchesPlayed, 2);
     });
   });
+
+  group('ComputerDifficulty solver tiers', () {
+    test('Easy applies deterministic jitter when seeded, Medium/Pro keep legal bounds & precision', () {
+      final state = GameState(
+        currentPlayer: PlayerId.player2,
+        player1Color: CoinType.white,
+        player2Color: CoinType.black,
+        remainingWhite: 4,
+        remainingBlack: 3,
+      );
+      final coins = [
+        const BoardCoinSnapshot(type: CoinType.black, x: 2.35, y: -2.2),
+        const BoardCoinSnapshot(type: CoinType.black, x: -1.8, y: -1.6),
+        const BoardCoinSnapshot(type: CoinType.queen, x: 0.0, y: 0.0),
+      ];
+
+      final medium = ComputerShotSolver.chooseBestShot(
+        state: state,
+        coins: coins,
+        computerPlayer: PlayerId.player2,
+        difficulty: ComputerDifficulty.medium,
+      );
+      final easy = ComputerShotSolver.chooseBestShot(
+        state: state,
+        coins: coins,
+        computerPlayer: PlayerId.player2,
+        difficulty: ComputerDifficulty.easy,
+        random: math.Random(42),
+      );
+      final pro = ComputerShotSolver.chooseBestShot(
+        state: state,
+        coins: coins,
+        computerPlayer: PlayerId.player2,
+        difficulty: ComputerDifficulty.pro,
+      );
+
+      for (final plan in [easy, medium, pro]) {
+        expect(
+          plan.strikerX.abs(),
+          lessThanOrEqualTo(GameConstants.baselineHalfLengthWorld),
+        );
+        expect(plan.power, inInclusiveRange(0.18, 0.96));
+      }
+      // Easy diverges slightly in aim direction or power due to jitter.
+      expect(
+        (easy.aimDirectionX - medium.aimDirectionX).abs() > 1e-4 ||
+            (easy.power - medium.power).abs() > 1e-4,
+        isTrue,
+      );
+    });
+  });
 }
 

@@ -116,11 +116,22 @@ class RulesScreen extends StatelessWidget {
                           title: 'Controls',
                           bullets: [
                             'Tap or drag along your baseline to position the striker.',
-                            'Grab the striker and pull backward to aim and charge shot power.',
+                            'Grab the striker and pull backward to aim and charge shot power (bottom-edge assist helps on compact screens).',
                             'Pull further back for stronger break shots (release inside the red cancel circle to abort).',
                           ],
                         ),
                         const _PointsTableCard(),
+                        const _RuleSectionCard(
+                          icon: Icons.tune_rounded,
+                          accentColor: AppTheme.player2Accent,
+                          title: 'Rulesets, Formats & CPU Levels',
+                          bullets: [
+                            'Freestyle Points (default): White = ${GameConstants.whiteCoinPoints}, Black = ${GameConstants.blackCoinPoints}, Queen = ${GameConstants.queenPoints}. Every sunk coin adds points to the shooter.',
+                            'Classic Black & White: P1 plays White & P2 plays Black (+${GameConstants.classicCoinPoints}/coin, +${GameConstants.classicQueenPoints} Queen). First to clear all assigned coins with Queen resolved wins.',
+                            'Formats: Play Single Match or Best-of-3 Series (first to ${GameConstants.bestOfThreeRoundsToWin} wins takes the trophy).',
+                            'CPU Difficulty (vs Computer): Easy (relaxed aim), Medium (balanced), or Pro (bank-shot precision).',
+                          ],
+                        ),
                         const _RuleSectionCard(
                           icon: Icons.sync_rounded,
                           accentColor: AppTheme.validGlow,
@@ -181,7 +192,8 @@ class RulesScreen extends StatelessWidget {
                           title: 'Game End & Winner',
                           bullets: [
                             'Game ends only when ALL coins of either color are cleared AND the Queen is covered.',
-                            'Player with the higher final score wins; identical scores end in a Draw.',
+                            'Freestyle: higher final score wins; identical scores end in a Draw.',
+                            'Classic Black & White: whoever owns the cleared coin color wins the board.',
                           ],
                         ),
                       ],
