@@ -131,38 +131,40 @@ class _GameScreenState extends ConsumerState<GameScreen>
                     return Column(
                       children: [
                         // Top bar: Player 2 rotated HUD + corner Pause button.
-                        SizedBox(
-                          height: layout.playerHudHeight,
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: layout.hudHorizontalMargin,
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Center(
-                                    child: gameMode == GameMode.vsComputer
-                                        ? PlayerHudBar(
-                                            player: PlayerId.player2,
-                                            layout: layout,
-                                            horizontalMarginOverride: 0,
-                                          )
-                                        : Transform.rotate(
-                                            angle: math.pi,
-                                            child: PlayerHudBar(
+                        RepaintBoundary(
+                          child: SizedBox(
+                            height: layout.playerHudHeight,
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: layout.hudHorizontalMargin,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Center(
+                                      child: gameMode == GameMode.vsComputer
+                                          ? PlayerHudBar(
                                               player: PlayerId.player2,
                                               layout: layout,
                                               horizontalMarginOverride: 0,
+                                            )
+                                          : Transform.rotate(
+                                              angle: math.pi,
+                                              child: PlayerHudBar(
+                                                player: PlayerId.player2,
+                                                layout: layout,
+                                                horizontalMarginOverride: 0,
+                                              ),
                                             ),
-                                          ),
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                _PauseCornerButton(
-                                  size: pauseSize,
-                                  onPressed: _openPauseMenu,
-                                ),
-                              ],
+                                  const SizedBox(width: 8),
+                                  _PauseCornerButton(
+                                    size: pauseSize,
+                                    onPressed: _openPauseMenu,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -176,11 +178,14 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                 alignment: Alignment.center,
                                 children: [
                                   Positioned.fill(
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(
-                                        layout.boardSize * 0.042,
+                                    child: RepaintBoundary(
+                                      child: ClipRRect(
+                                        clipBehavior: Clip.hardEdge,
+                                        borderRadius: BorderRadius.circular(
+                                          layout.boardSize * 0.042,
+                                        ),
+                                        child: GameWidget<CarromGame>(game: _game),
                                       ),
-                                      child: GameWidget<CarromGame>(game: _game),
                                     ),
                                   ),
                                   TurnChangeBanner(layout: layout),
@@ -191,12 +196,14 @@ class _GameScreenState extends ConsumerState<GameScreen>
                         ),
                         SizedBox(height: layout.verticalGap),
                         // Player 1 HUD at the bottom.
-                        SizedBox(
-                          height: layout.playerHudHeight,
-                          child: Center(
-                            child: PlayerHudBar(
-                              player: PlayerId.player1,
-                              layout: layout,
+                        RepaintBoundary(
+                          child: SizedBox(
+                            height: layout.playerHudHeight,
+                            child: Center(
+                              child: PlayerHudBar(
+                                player: PlayerId.player1,
+                                layout: layout,
+                              ),
                             ),
                           ),
                         ),

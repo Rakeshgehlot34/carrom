@@ -55,6 +55,7 @@ class PlayerHudBar extends ConsumerWidget {
           team2Player2Name: s.team2Player2Name,
           timerEnabled: s.timerEnabled,
           equippedTrophy: s.equippedProfileIcon,
+          equippedFrame: s.equippedProfileFrame,
         ),
       ),
     );
@@ -202,6 +203,7 @@ class PlayerHudBar extends ConsumerWidget {
                               if (isP1 && (!isTeam || activeMemberIdx == 0)) ...[
                                 ProfileAvatarBadge(
                                   trophy: settings.equippedTrophy,
+                                  frame: settings.equippedFrame,
                                   size: layout.titleFontSize + 5,
                                   selected: isActive,
                                   borderWidth: 1.4,

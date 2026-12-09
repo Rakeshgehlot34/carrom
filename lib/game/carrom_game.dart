@@ -89,13 +89,16 @@ class CarromGame extends Forge2DGame<CarromWorld> {
   double _shotElapsed = 0.0;
   double _audioElapsedSeconds = 0.0;
   double _lastCollisionSfxSeconds = -1.0;
+  double _lastCollisionHapticSeconds = -1.0;
   bool _audioLoaded = false;
+  final Map<String, AudioPool> _sfxPools = <String, AudioPool>{};
   bool _isSettlingTurn = false;
   bool _isWorldReady = false;
 
   ComputerShotPlan? _computerPlan;
   double _computerThinkElapsed = 0.0;
   double _computerStartStrikerX = 0.0;
+  double? _computerAimRayLength;
 
   PlayerId _shotShooter = PlayerId.player1;
   final List<CoinType> _shotPocketedCoins = <CoinType>[];
@@ -111,6 +114,7 @@ class CarromGame extends Forge2DGame<CarromWorld> {
   void _clearComputerPlan() {
     _computerPlan = null;
     _computerThinkElapsed = 0.0;
+    _computerAimRayLength = null;
   }
 
   @override
@@ -126,7 +130,7 @@ class CarromGame extends Forge2DGame<CarromWorld> {
     camera.viewfinder.position = Vector2.zero();
     camera.viewfinder.anchor = Anchor.center;
 
-    _board = Board();
+    _board = Board(initialTheme: _settings.equippedBoardTheme);
     await world.add(_board);
 
     // Add 4 corner pockets as sensor bodies.
@@ -150,6 +154,7 @@ class CarromGame extends Forge2DGame<CarromWorld> {
     // Striker starts at Player 1's bottom baseline center.
     _striker = Striker(
       initialPosition: Vector2(0.0, GameConstants.baselineYOffsetWorld),
+      initialSkin: _settings.equippedStrikerSkin,
     );
     await world.add(_striker);
 
@@ -165,14 +170,31 @@ class CarromGame extends Forge2DGame<CarromWorld> {
   }
 
   Future<void> _preloadAudio() async {
+    const sfxFiles = [
+      GameConstants.sfxStrikerHit,
+      GameConstants.sfxCoinHit,
+      GameConstants.sfxWallHit,
+      GameConstants.sfxPocketDrop,
+      GameConstants.sfxWin,
+    ];
     try {
-      await FlameAudio.audioCache.loadAll([
+      await FlameAudio.audioCache.loadAll(sfxFiles);
+      for (final file in const [
         GameConstants.sfxStrikerHit,
         GameConstants.sfxCoinHit,
         GameConstants.sfxWallHit,
         GameConstants.sfxPocketDrop,
-        GameConstants.sfxWin,
-      ]);
+      ]) {
+        try {
+          _sfxPools[file] = await FlameAudio.createPool(
+            file,
+            minPlayers: 1,
+            maxPlayers: 3,
+          );
+        } catch (_) {
+          // Pool creation can fail in headless test bindings; fall back cleanly.
+        }
+      }
       _audioLoaded = true;
     } catch (_) {
       // Safe fallback in headless tests or devices without audio backend.
@@ -180,10 +202,25 @@ class CarromGame extends Forge2DGame<CarromWorld> {
     }
   }
 
+  @override
+  void onRemove() {
+    for (final pool in _sfxPools.values) {
+      pool.dispose();
+    }
+    _sfxPools.clear();
+    super.onRemove();
+  }
+
   void _playSfx(String file, {double volume = 0.8}) {
     if (!_audioLoaded || !_settings.soundEnabled) return;
+    final clampedVol = volume.clamp(0.05, 1.0);
     try {
-      FlameAudio.play(file, volume: volume.clamp(0.05, 1.0));
+      final pool = _sfxPools[file];
+      if (pool != null) {
+        pool.start(volume: clampedVol);
+      } else {
+        FlameAudio.play(file, volume: clampedVol);
+      }
     } catch (_) {
       // Ignore audio errors on unsupported environments.
     }
@@ -294,6 +331,9 @@ class CarromGame extends Forge2DGame<CarromWorld> {
     super.update(dt);
     if (!_isWorldReady) return;
 
+    _board.applyTheme(_settings.equippedBoardTheme);
+    _striker.applySkin(_settings.equippedStrikerSkin);
+
     final state = _matchState;
     if (state.isPaused) return;
 
@@ -388,7 +428,8 @@ class CarromGame extends Forge2DGame<CarromWorld> {
             ) *
             (maxPull - minPull);
     final pullPos = strikerPos - dir * pullDist;
-    final rayLength = _computeAimRayLength(strikerPos, dir);
+    final rayLength =
+        _computerAimRayLength ??= _computeAimRayLength(strikerPos, dir);
 
     _aimIndicator.updateAim(
       strikerPos: strikerPos,
@@ -975,13 +1016,25 @@ class CarromGame extends Forge2DGame<CarromWorld> {
 
     if (strongestStriker >= strongestCoin && strongestStriker >= strongestWall) {
       _playSfx(GameConstants.sfxStrikerHit, volume: volume);
-      if (bestSpeed > 4.0) _hapticLight();
+      if (bestSpeed > 4.0) _tryCollisionHaptic(light: true);
     } else if (strongestWall > strongestCoin) {
       _playSfx(GameConstants.sfxWallHit, volume: volume);
-      if (bestSpeed > 6.0) _hapticSelection();
+      if (bestSpeed > 6.0) _tryCollisionHaptic(light: false);
     } else {
       _playSfx(GameConstants.sfxCoinHit, volume: volume);
-      if (bestSpeed > 5.0) _hapticSelection();
+      if (bestSpeed > 5.0) _tryCollisionHaptic(light: false);
+    }
+  }
+
+  void _tryCollisionHaptic({required bool light}) {
+    if (!_settings.vibrationEnabled) return;
+    const minGap = GameConstants.minCollisionHapticGapMs / 1000.0;
+    if (_audioElapsedSeconds - _lastCollisionHapticSeconds < minGap) return;
+    _lastCollisionHapticSeconds = _audioElapsedSeconds;
+    if (light) {
+      _hapticLight();
+    } else {
+      _hapticSelection();
     }
   }
 }

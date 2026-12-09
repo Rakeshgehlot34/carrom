@@ -9,6 +9,7 @@ class ProfileAvatarBadge extends StatelessWidget {
     super.key,
     required this.trophy,
     required this.size,
+    this.frame,
     this.locked = false,
     this.selected = false,
     this.borderWidth = 2.0,
@@ -16,14 +17,17 @@ class ProfileAvatarBadge extends StatelessWidget {
 
   final ProfileTrophy trophy;
   final double size;
+  final ProfileFrameStyle? frame;
   final bool locked;
   final bool selected;
   final double borderWidth;
 
   @override
   Widget build(BuildContext context) {
+    final activeBorderColor = frame?.borderColor ?? AppTheme.queenGold;
+    final activeGlowColor = frame?.glowColor ?? AppTheme.queenGold;
     final borderColor = selected
-        ? AppTheme.queenGold
+        ? activeBorderColor
         : (locked
             ? AppTheme.hudBorder
             : trophy.accentColor.withValues(alpha: 0.85));
@@ -41,7 +45,7 @@ class ProfileAvatarBadge extends StatelessWidget {
         boxShadow: selected
             ? [
                 BoxShadow(
-                  color: AppTheme.queenGold.withValues(alpha: 0.35),
+                  color: activeGlowColor.withValues(alpha: 0.35),
                   blurRadius: 10,
                   spreadRadius: 1,
                 ),
@@ -75,26 +79,33 @@ class ProfileAvatarBadge extends StatelessWidget {
       return Image.asset(
         assetPath,
         fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) => _buildDefaultUserIcon(),
+        errorBuilder: (context, error, stackTrace) => _buildIconEmblem(),
       );
     }
-    return _buildDefaultUserIcon();
+    return _buildIconEmblem();
   }
 
-  Widget _buildDefaultUserIcon() {
+  Widget _buildIconEmblem() {
+    final isStarter = trophy.id == ProfileTrophies.defaultId;
+    final iconColor =
+        isStarter ? AppTheme.player1Accent : trophy.accentColor;
+    final glowColor = isStarter
+        ? AppTheme.hudSurfaceActive
+        : trophy.accentColor.withValues(alpha: 0.28);
+
     return DecoratedBox(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: RadialGradient(
           colors: [
-            AppTheme.hudSurfaceActive,
+            glowColor,
             AppTheme.backgroundDark,
           ],
         ),
       ),
       child: Center(
         child: Icon(
-          Icons.person_rounded,
-          color: AppTheme.player1Accent,
+          trophy.iconData ?? Icons.person_rounded,
+          color: iconColor,
           size: size * 0.56,
         ),
       ),

@@ -23,7 +23,7 @@ A responsive, single-board Android Carrom game built with **Flutter**, **Flame**
   - Visual countdown warning at `10 s` (orange) and critical pulse + light haptic ticks under `5 s`; cancels active aim cleanly on timeout.
   - Adaptive square board (`BoardLayoutMetrics`) inside `SafeArea` tested from compact phones (`360x640`) to tablets (`600x1024`).
 - **Home, Leaderboard, Rules, Settings & Progression**:
-  - Stylized dark wood Home screen with animated Logo 1 crest, player setup modal, local Leaderboard, card-based How to Play / Rules screen synced directly from `GameConstants`, persistent `shared_preferences` Settings (Sound, Vibration, Turn Timer, Aim Guide, Shot Sensitivity), Pause Menu (Android back button opens pause during matches), and win-milestone profile trophies (`Starter`, `Stage 1`–`Stage 4`).
+  - Stylized dark wood Home screen with animated Logo 1 crest, player setup modal, local Leaderboard, card-based How to Play / Rules screen synced directly from `GameConstants`, persistent `shared_preferences` Settings (Sound, Vibration, Turn Timer, Aim Guide, Shot Sensitivity), Pause Menu (Android back button opens pause during matches), and win-milestone profile trophies (`Starter`, `Stage 1`–`Stage 7`) with unlockable avatar frames, board themes, and striker skins.
 
 ---
 
@@ -98,8 +98,11 @@ Install and configure the following tools before building or running the project
 | Stage 2 | Break Master | `3` |
 | Stage 3 | Royal Queen Shield | `5` |
 | Stage 4 | Grandmaster Crest | `10` |
+| Stage 5 | Veteran Striker | `25` |
+| Stage 6 | Master Champion | `50` |
+| Stage 7 | Carrom Legend | `100` |
 
-> **Note:** `GameConstants.showProfileOptionInPopover` is currently `false` (hiding the Profile menu shortcut inside the Home popover while keeping `ProfileScreen` implemented in code).
+Leaderboard also tracks **Skill & Mode Milestones** (`Queen Collector`, `Computer Slayer`, `Team Captain`, `Clean Sweep`, `Hot Streak`) and allows previewing and equipping unlocked trophy icons directly alongside the dedicated **User Profile** screen (accessible from the Home profile menu and **Settings & Rules**), which includes saved player/team names, unlockable avatar frames, board wood themes, striker skins, head-to-head records, and recent match history (`maxMatchHistoryEntries = 10`).
 
 ---
 

@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:carrom_game/core/constants.dart';
+import 'package:carrom_game/core/profile_trophies.dart';
 import 'package:carrom_game/core/settings.dart';
 import 'package:carrom_game/core/theme.dart';
 import 'package:carrom_game/game/logic/turn_manager.dart';
 import 'package:carrom_game/ui/game_screen.dart';
+import 'package:carrom_game/ui/profile_screen.dart';
 import 'package:carrom_game/ui/rules_screen.dart';
 import 'package:carrom_game/ui/widgets/menu_button.dart';
+import 'package:carrom_game/ui/widgets/profile_avatar_badge.dart';
 
 /// Persisted audio, haptics, timer, gameplay sensitivity, and Rules settings.
 class SettingsScreen extends ConsumerWidget {
@@ -65,6 +69,19 @@ class SettingsScreen extends ConsumerWidget {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
                       children: [
+                        _ProfileEntryCard(
+                          settings: settings,
+                          onTap: () {
+                            if (settings.vibrationEnabled) {
+                              HapticFeedback.lightImpact();
+                            }
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const ProfileScreen(),
+                              ),
+                            );
+                          },
+                        ),
                         _SettingSwitchCard(
                           icon: Icons.volume_up_rounded,
                           title: 'Sound Effects',
@@ -256,6 +273,89 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProfileEntryCard extends StatelessWidget {
+  const _ProfileEntryCard({
+    required this.settings,
+    required this.onTap,
+  });
+
+  final GameSettings settings;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final unlocked = ProfileTrophies.unlockedCount(settings.totalWins);
+    final total = ProfileTrophies.catalog.length;
+    final stage = settings.currentStage;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Material(
+        color: AppTheme.hudSurfaceActive,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: AppTheme.queenGold.withValues(alpha: 0.55),
+            width: 1.2,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey<String>('settings_profile_card'),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                ProfileAvatarBadge(
+                  trophy: settings.equippedProfileIcon,
+                  frame: settings.equippedProfileFrame,
+                  size: 46,
+                  selected: true,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'User Profile',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: AppTheme.textPrimary,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${settings.player1Name} • ${stage.stageLabel} • $unlocked/$total Trophies',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppTheme.queenGold,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppTheme.queenGold,
+                ),
+              ],
+            ),
           ),
         ),
       ),

@@ -242,6 +242,16 @@ class GameConstants {
   static const int trophyStage2WinsRequired = 3;
   static const int trophyStage3WinsRequired = 5;
   static const int trophyStage4WinsRequired = 10;
+  static const int trophyStage5WinsRequired = 25;
+  static const int trophyStage6WinsRequired = 50;
+  static const int trophyStage7WinsRequired = 100;
+
+  // Skill & Mode Milestone Targets
+  static const int queenCoversMilestoneTarget = 3;
+  static const int computerWinsMilestoneTarget = 3;
+  static const int teamWinsMilestoneTarget = 3;
+  static const int cleanWinsMilestoneTarget = 3;
+  static const int winStreakMilestoneTarget = 3;
 
   // ---------------------------------------------------------------------------
   // Audio Assets (relative to assets/audio/)
@@ -257,7 +267,10 @@ class GameConstants {
   static const double minAudioHitSpeed = 0.7;
 
   /// Minimum milliseconds between consecutive collision sounds to avoid spam.
-  static const int minCollisionAudioGapMs = 35;
+  static const int minCollisionAudioGapMs = 55;
+
+  /// Minimum milliseconds between consecutive collision haptics to avoid IPC jank.
+  static const int minCollisionHapticGapMs = 95;
 
   // ---------------------------------------------------------------------------
   // Turn Timer, HUD Panels & Animations
@@ -315,7 +328,10 @@ class GameConstants {
   static const int homeLogoPulseMs = 2400;
 
   /// Feature flag controlling whether the "User Profile & Trophies" option is
-  /// shown inside the Home profile popover. Set to `true` to re-enable later.
-  static const bool showProfileOptionInPopover = false;
+  /// shown inside the Home profile popover.
+  static const bool showProfileOptionInPopover = true;
+
+  /// Maximum completed matches retained in local profile history.
+  static const int maxMatchHistoryEntries = 10;
 }
 

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flame_forge2d/flame_forge2d.dart';
 import 'package:flutter/painting.dart';
 import 'package:carrom_game/core/constants.dart';
+import 'package:carrom_game/core/profile_trophies.dart';
 import 'package:carrom_game/core/theme.dart';
 import 'package:carrom_game/game/carrom_game.dart';
 
@@ -13,10 +14,14 @@ import 'package:carrom_game/game/carrom_game.dart';
 /// on high-power break shots, and disables physics interaction while sliding
 /// along the baseline so resting coins are never accidentally nudged.
 class Striker extends BodyComponent<CarromGame> with ContactCallbacks {
-  Striker({required this.initialPosition})
-      : super(priority: 3, renderBody: false);
+  Striker({
+    required this.initialPosition,
+    StrikerSkinStyle? initialSkin,
+  })  : _skin = initialSkin ?? StrikerSkins.defaultSkin,
+        super(priority: 3, renderBody: false);
 
   final Vector2 initialPosition;
+  StrikerSkinStyle _skin;
 
   bool isPocketed = false;
   bool isPlacementValid = true;
@@ -73,33 +78,38 @@ class Striker extends BodyComponent<CarromGame> with ContactCallbacks {
     return dynamicBody;
   }
 
-  void _initPaints() {
-    _shadowPaint = Paint()
-      ..color = const Color(0x60000000)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.042);
+  /// Updates the striker's visual skin without resetting physics state.
+  void applySkin(StrikerSkinStyle skin) {
+    if (_skin.id == skin.id) return;
+    _skin = skin;
+    if (isLoaded) {
+      _applySkinPaints(skin);
+    }
+  }
 
-    _bodyPaint = Paint()
+  void _initPaints() {
+    // Soft radial drop shadow (avoids slow per-frame MaskFilter.blur passes).
+    _shadowPaint = Paint()
       ..shader = ui.Gradient.radial(
-        const Offset(-_radius * 0.25, -_radius * 0.25),
-        _radius * 1.25,
+        _shadowOffset,
+        _radius * 1.20,
         const [
-          Color(0xFFFFFFFF),
-          Color(0xFFE0F2FE),
-          Color(0xFF38BDF8),
-          Color(0xFF0C4A6E),
+          Color(0x6E000000),
+          Color(0x3A000000),
+          Color(0x00000000),
         ],
-        const [0.0, 0.35, 0.78, 1.0],
+        const [0.0, 0.65, 1.0],
       );
+
+    _bodyPaint = Paint();
 
     _innerEmblemPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.022
-      ..color = const Color(0xAA075985);
+      ..strokeWidth = 0.022;
 
     _validRimPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.030
-      ..color = const Color(0xFF0F172A);
+      ..strokeWidth = 0.030;
 
     _invalidRimPaint = Paint()
       ..style = PaintingStyle.stroke
@@ -111,8 +121,9 @@ class Striker extends BodyComponent<CarromGame> with ContactCallbacks {
 
     _activeHaloPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.036
-      ..color = AppTheme.strikerRim.withValues(alpha: 0.55);
+      ..strokeWidth = 0.036;
+
+    _applySkinPaints(_skin);
 
     _specularPaint = Paint()
       ..style = PaintingStyle.stroke
@@ -140,6 +151,18 @@ class Striker extends BodyComponent<CarromGame> with ContactCallbacks {
       }
     }
     _starPath.close();
+  }
+
+  void _applySkinPaints(StrikerSkinStyle skin) {
+    _bodyPaint.shader = ui.Gradient.radial(
+      const Offset(-_radius * 0.25, -_radius * 0.25),
+      _radius * 1.25,
+      skin.gradientColors,
+      const [0.0, 0.35, 0.78, 1.0],
+    );
+    _innerEmblemPaint.color = skin.emblemColor;
+    _validRimPaint.color = skin.rimColor;
+    _activeHaloPaint.color = skin.haloColor.withValues(alpha: 0.55);
   }
 
   /// Toggles positioning mode (`isEnabled = false` while sliding along baseline
@@ -194,7 +217,7 @@ class Striker extends BodyComponent<CarromGame> with ContactCallbacks {
     if (isPocketed) return;
 
     // 1. Soft shadow beneath striker.
-    canvas.drawCircle(_shadowOffset, _radius * 1.04, _shadowPaint);
+    canvas.drawCircle(_shadowOffset, _radius * 1.20, _shadowPaint);
 
     // 2. Subtle outer ready halo while awaiting player shot.
     if (isInteractive) {

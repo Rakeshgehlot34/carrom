@@ -96,13 +96,122 @@ void main() {
         tester.platformDispatcher.clearTextScaleFactorTestValue();
       });
 
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
       await tester.pumpWidget(
-        const ProviderScope(child: CarromApp(home: LeaderboardScreen())),
+        UncontrolledProviderScope(
+          container: container,
+          child: const CarromApp(home: LeaderboardScreen()),
+        ),
       );
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(tester.takeException(), isNull);
       expect(find.text('Leaderboard'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('leaderboard_back_btn')),
+        findsOneWidget,
+      );
+      expect(find.text('Back'), findsNothing);
+      expect(find.text('Trophy Stage Milestones'), findsOneWidget);
+      expect(
+        find.text('Starter • 0/1 wins (1 more for Striker Emblem)'),
+        findsOneWidget,
+      );
+
+      // Filter chips work cleanly without overflow.
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey<String>('milestone_filter_unlocked')),
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('milestone_filter_unlocked')),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Starter • User Icon'), findsOneWidget);
+      expect(find.text('Stage 1 • Striker Emblem'), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('milestone_filter_locked')),
+      );
+      await tester.pump();
+      expect(find.text('Stage 1 • Striker Emblem'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('milestone_filter_all')),
+      );
+      await tester.pump();
+
+      // Record 1 win with Queen cover & clean sweep, then preview/equip Stage 1.
+      container.read(settingsProvider.notifier).recordMatchResult(
+            isDraw: false,
+            isPlayer1Winner: true,
+            winnerCoveredQueen: true,
+            winnerCleanSweep: true,
+          );
+      await tester.pump();
+
+      expect(
+        find.text('Stage 1 • 1/3 wins (2 more for Break Master)'),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('milestone_row_trophy_minimal_emblem')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('milestone_row_trophy_minimal_emblem')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('preview_equip_trophy_minimal_emblem')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('preview_equip_trophy_minimal_emblem')),
+      );
+      await tester.pump();
+      expect(
+        container.read(settingsProvider).equippedProfileIcon.id,
+        'trophy_minimal_emblem',
+      );
+      expect(find.text('Equipped'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 1400));
+      await tester.pumpAndSettle();
+
+      // Quick 1-tap Equip button on unlocked Starter row switches equipped icon.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('milestone_equip_${ProfileTrophies.defaultId}')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('milestone_equip_${ProfileTrophies.defaultId}')),
+      );
+      await tester.pump();
+      expect(
+        container.read(settingsProvider).equippedProfileIcon.id,
+        ProfileTrophies.defaultId,
+      );
+      await tester.pump(const Duration(milliseconds: 1400));
+      await tester.pumpAndSettle();
+
+      // Skill & Mode Milestones card renders cleanly on scroll.
+      await tester.scrollUntilVisible(
+        find.text('Skill & Mode Milestones'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Queen Collector'), findsOneWidget);
+      expect(find.text('Computer Slayer'), findsOneWidget);
+      expect(find.text('Team Captain'), findsOneWidget);
+      expect(find.text('Clean Sweep'), findsOneWidget);
+      expect(find.text('Hot Streak'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('RulesScreen displays dynamic points on 360x640 without overflow', (
@@ -160,6 +269,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
 
         expect(find.text('User Profile'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('profile_back_btn')),
+          findsOneWidget,
+        );
+        expect(find.text('Back'), findsNothing);
         expect(find.text('Profile Icons & Trophy Unlocks'), findsOneWidget);
         expect(
           container.read(settingsProvider).equippedProfileIcon.id,
@@ -217,12 +331,133 @@ void main() {
         await tester.tap(find.text('Save'));
         await tester.pumpAndSettle();
         expect(container.read(settingsProvider).player1Name, 'Kabir');
+
+        // Inspect Stage 1 artwork modal via info icon without altering equip behavior.
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey<String>('trophy_info_trophy_minimal_emblem')),
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('trophy_info_trophy_minimal_emblem')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Striker Emblem'), findsAtLeastNWidgets(1));
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+
+        // Equip unlocked Stage 1 frame & striker skin; locked 3W board theme stays Classic.
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey<String>('frame_chip_frame_striker_cyan')),
+          140,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('frame_chip_frame_striker_cyan')),
+        );
+        await tester.pump();
+        expect(
+          container.read(settingsProvider).equippedProfileFrame.id,
+          'frame_striker_cyan',
+        );
+        await tester.pump(const Duration(milliseconds: 1400));
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('striker_skin_chip_striker_ivory_gold')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('striker_skin_chip_striker_ivory_gold')),
+        );
+        await tester.pump();
+        expect(
+          container.read(settingsProvider).equippedStrikerSkin.id,
+          'striker_ivory_gold',
+        );
+        await tester.pump(const Duration(milliseconds: 1400));
+        await tester.pumpAndSettle();
+
+        // Expand Saved Player & Team Names and edit 2-Player Rival (Player 2).
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey<String>('profile_saved_names_toggle')),
+          140,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('profile_saved_names_toggle')),
+        );
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey<String>('edit_saved_name_p2')),
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('edit_saved_name_p2')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('profile_edit_name_field')),
+          'Neha',
+        );
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(container.read(settingsProvider).player2Name, 'Neha');
+
+        // Verify Career Stats & Recent Match History render cleanly at 360x640 @ 1.3x.
+        container.read(settingsProvider.notifier).recordMatchResult(
+              isDraw: false,
+              isPlayer1Winner: true,
+              player1Score: 140,
+              winnerCoveredQueen: true,
+              winnerCleanSweep: true,
+              historyEntry: const MatchHistoryEntry(
+                timestampMs: 1733740000000,
+                gameMode: GameMode.twoPlayer,
+                player1Name: 'Kabir',
+                player2Name: 'Neha',
+                player1Score: 140,
+                player2Score: 30,
+                winnerLabel: 'Kabir',
+                isDraw: false,
+                player1Won: true,
+                queenOwnerLabel: 'Kabir',
+                player1Clean: true,
+              ),
+            );
+        await tester.pump();
+
+        await tester.scrollUntilVisible(
+          find.text('Career Stats & Mode Wins'),
+          140,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Career Stats & Mode Wins'), findsOneWidget);
+        expect(find.text('High Score'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('profile_open_leaderboard_btn')),
+          findsOneWidget,
+        );
+
+        await tester.scrollUntilVisible(
+          find.text('Recent Match History'),
+          140,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Recent Match History'), findsOneWidget);
+        expect(find.text('Kabir vs Neha'), findsOneWidget);
+        expect(find.text('140-30'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
 
     testWidgets(
-      'SettingsScreen toggles sound, navigates to Rules, and resets defaults',
+      'SettingsScreen displays User Profile link, toggles sound, navigates to Rules, and preserves profile on reset',
       (tester) async {
         tester.view.physicalSize = const Size(360, 640);
         tester.view.devicePixelRatio = 1.0;
@@ -233,6 +468,10 @@ void main() {
 
         final container = ProviderContainer();
         addTearDown(container.dispose);
+        final notifier = container.read(settingsProvider.notifier);
+        notifier.recordMatchResult(isDraw: false, isPlayer1Winner: true);
+        notifier.selectProfileIcon('trophy_minimal_emblem');
+        notifier.setPlayer1Name('Aarav');
 
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -243,8 +482,17 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
 
         expect(find.text('Settings & Rules'), findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('settings_profile_card')), findsOneWidget);
         expect(find.text('Profile Icons & Trophy Unlocks'), findsNothing);
         expect(container.read(settingsProvider).soundEnabled, isTrue);
+
+        // Open User Profile directly from Settings card.
+        await tester.tap(find.byKey(const ValueKey<String>('settings_profile_card')));
+        await tester.pumpAndSettle();
+        expect(find.byType(ProfileScreen), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey<String>('profile_back_btn')));
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsScreen), findsOneWidget);
 
         await tester.tap(find.text('Sound Effects'));
         await tester.pump();
@@ -275,6 +523,11 @@ void main() {
         await tester.tap(find.text('Reset to Defaults'));
         await tester.pump();
         expect(container.read(settingsProvider).soundEnabled, isTrue);
+        expect(container.read(settingsProvider).player1Name, 'Aarav');
+        expect(
+          container.read(settingsProvider).equippedProfileIcon.id,
+          'trophy_minimal_emblem',
+        );
         expect(tester.takeException(), isNull);
       },
     );
@@ -300,7 +553,7 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 50));
 
-        // 1. Open Profile popover -> toggle Sound, confirm Profile option hidden, open Settings & Rules.
+        // 1. Open Profile popover -> verify User Profile & Trophies and All Settings & Rules.
         await tester.tap(
           find.byKey(const ValueKey<String>('home_profile_btn')),
         );
@@ -317,7 +570,7 @@ void main() {
         );
         expect(
           find.byKey(const ValueKey<String>('popover_profile_settings')),
-          findsNothing,
+          findsOneWidget,
         );
         expect(
           find.byKey(const ValueKey<String>('popover_all_settings')),
@@ -335,6 +588,27 @@ void main() {
         );
         await tester.pump();
         expect(container.read(settingsProvider).soundEnabled, isTrue);
+
+        // Open dedicated User Profile & Trophies screen from popover.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('popover_profile_settings')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.byType(ProfileScreen), findsOneWidget);
+        expect(find.byType(SettingsScreen), findsNothing);
+
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.byType(HomeScreen), findsOneWidget);
+
+        // Reopen popover -> open All Settings & Rules.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('home_profile_btn')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
 
         await tester.tap(
           find.byKey(const ValueKey<String>('popover_all_settings')),

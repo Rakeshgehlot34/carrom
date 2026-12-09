@@ -187,6 +187,129 @@ void main() {
         container.read(settingsProvider).equippedProfileIcon.id,
         'trophy_minimal_emblem',
       );
+      expect(settings.queenCovers, 1);
+      expect(settings.cleanWins, 1);
+      expect(settings.currentWinStreak, 1);
+      expect(settings.bestWinStreak, 1);
+    });
+
+    test('tracks extended win stages (25/50/100W) and Skill & Mode Milestones', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(settingsProvider.notifier);
+
+      // 3 clean wins in vsComputer with Queen covered -> Computer Slayer, Queen Collector, Clean Sweep, Hot Streak.
+      for (var i = 0; i < GameConstants.computerWinsMilestoneTarget; i++) {
+        notifier.recordMatchResult(
+          isDraw: false,
+          isPlayer1Winner: true,
+          gameMode: GameMode.vsComputer,
+          winnerCoveredQueen: true,
+          winnerCleanSweep: true,
+        );
+      }
+
+      var s = container.read(settingsProvider);
+      expect(s.computerWins, 3);
+      expect(s.queenCovers, 3);
+      expect(s.cleanWins, 3);
+      expect(s.currentWinStreak, 3);
+      expect(s.bestWinStreak, 3);
+      expect(
+        s.skillMilestones.where((m) => m.id != 'team_captain').every((m) => m.isUnlocked),
+        isTrue,
+      );
+
+      // Draw breaks currentWinStreak while preserving bestWinStreak.
+      notifier.recordMatchResult(isDraw: true);
+      s = container.read(settingsProvider);
+      expect(s.currentWinStreak, 0);
+      expect(s.bestWinStreak, 3);
+
+      // Extended win milestones 25W / 50W / 100W.
+      for (var i = s.totalWins; i < GameConstants.trophyStage7WinsRequired; i++) {
+        notifier.recordMatchResult(
+          isDraw: false,
+          isPlayer1Winner: true,
+          gameMode: GameMode.team,
+        );
+      }
+      s = container.read(settingsProvider);
+      expect(s.teamWins, greaterThanOrEqualTo(3));
+      expect(s.currentStage.id, 'trophy_carrom_legend');
+      expect(s.nextTrophy, isNull);
+      expect(
+        ProfileTrophies.unlockedCount(s.totalWins),
+        ProfileTrophies.catalog.length,
+      );
+      expect(notifier.selectProfileIcon('trophy_veteran_striker'), isTrue);
+      expect(notifier.selectProfileIcon('trophy_carrom_legend'), isTrue);
+    });
+
+    test('persists cosmetics unlock gating, H2H records, high score, and capped match history', () async {
+      final prefs = await SharedPreferences.getInstance();
+      final c1 = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      );
+      addTearDown(c1.dispose);
+      final n1 = c1.read(settingsProvider.notifier);
+
+      // Locked cosmetics cannot be equipped at 0 wins.
+      expect(n1.selectProfileFrame('frame_striker_cyan'), isFalse);
+      expect(n1.selectBoardTheme('board_walnut_match'), isFalse);
+      expect(n1.selectStrikerSkin('striker_ivory_gold'), isFalse);
+
+      // Record 12 matches -> caps matchHistory at 10, tracks H2H & high score.
+      for (var i = 1; i <= 12; i++) {
+        n1.recordMatchResult(
+          isDraw: false,
+          isPlayer1Winner: true,
+          gameMode: i.isEven ? GameMode.vsComputer : GameMode.twoPlayer,
+          winnerCoveredQueen: true,
+          winnerCleanSweep: true,
+          player1Score: 50 + i * 10,
+          historyEntry: MatchHistoryEntry(
+            timestampMs: 1700000000000 + i * 1000,
+            gameMode: i.isEven ? GameMode.vsComputer : GameMode.twoPlayer,
+            player1Name: 'Player 1',
+            player2Name: i.isEven ? 'Computer' : 'Player 2',
+            player1Score: 50 + i * 10,
+            player2Score: 20,
+            winnerLabel: 'Player 1',
+            isDraw: false,
+            player1Won: true,
+            queenOwnerLabel: 'Player 1',
+            player1Clean: true,
+          ),
+        );
+      }
+
+      // 12 wins unlocks Stage 4 frame, board theme, and striker skin.
+      expect(n1.selectProfileFrame('frame_royal_sapphire'), isTrue);
+      expect(n1.selectBoardTheme('board_midnight_ebony'), isTrue);
+      expect(n1.selectStrikerSkin('striker_emerald_pulse'), isTrue);
+
+      final s1 = c1.read(settingsProvider);
+      expect(s1.highestMatchScore, 170);
+      expect(s1.computerMatches, 6);
+      expect(s1.twoPlayerMatches, 6);
+      expect(s1.matchHistory.length, GameConstants.maxMatchHistoryEntries);
+      expect(s1.matchHistory.first.player1Score, 170);
+
+      // Pump microtasks so async prefs persistence finishes cleanly.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      final c2 = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      );
+      addTearDown(c2.dispose);
+      final s2 = c2.read(settingsProvider);
+      expect(s2.equippedProfileFrame.id, 'frame_royal_sapphire');
+      expect(s2.equippedBoardTheme.id, 'board_midnight_ebony');
+      expect(s2.equippedStrikerSkin.id, 'striker_emerald_pulse');
+      expect(s2.highestMatchScore, 170);
+      expect(s2.matchHistory.length, GameConstants.maxMatchHistoryEntries);
     });
   });
 }

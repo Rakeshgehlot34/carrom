@@ -164,7 +164,7 @@ class ResultDialog extends StatelessWidget {
                                     ),
                                   ),
                                   Text(
-                                    '${matchState.newlyUnlockedTrophies.last.title} — Check Settings to equip',
+                                    '${matchState.newlyUnlockedTrophies.last.title} — Equip in Profile or Leaderboard',
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(

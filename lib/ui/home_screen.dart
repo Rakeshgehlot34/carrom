@@ -250,6 +250,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                 stage: settings.currentStage,
                                 totalWins: settings.totalWins,
                                 equippedTrophy: settings.equippedProfileIcon,
+                                equippedFrame: settings.equippedProfileFrame,
                                 maxLeftWidth: math.max(140.0, w - 120.0),
                                 onProfileTap: _openProfilePopover,
                                 onExitTap: () {
@@ -352,6 +353,7 @@ class _HomeTopBar extends StatelessWidget {
     required this.stage,
     required this.totalWins,
     required this.equippedTrophy,
+    this.equippedFrame,
     required this.maxLeftWidth,
     required this.onProfileTap,
     required this.onExitTap,
@@ -361,6 +363,7 @@ class _HomeTopBar extends StatelessWidget {
   final ProfileTrophy stage;
   final int totalWins;
   final ProfileTrophy equippedTrophy;
+  final ProfileFrameStyle? equippedFrame;
   final double maxLeftWidth;
   final VoidCallback onProfileTap;
   final VoidCallback onExitTap;
@@ -407,6 +410,7 @@ class _HomeTopBar extends StatelessWidget {
                         children: [
                           ProfileAvatarBadge(
                             trophy: equippedTrophy,
+                            frame: equippedFrame,
                             size: 38,
                             selected: true,
                             borderWidth: 1.6,

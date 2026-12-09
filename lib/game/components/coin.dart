@@ -66,9 +66,18 @@ class Coin extends BodyComponent<CarromGame> with ContactCallbacks {
   }
 
   void _initPaints() {
+    // Soft radial drop shadow (avoids slow per-frame MaskFilter.blur passes).
     _shadowPaint = Paint()
-      ..color = const Color(0x55000000)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.035);
+      ..shader = ui.Gradient.radial(
+        _shadowOffset,
+        _radius * 1.18,
+        const [
+          Color(0x66000000),
+          Color(0x36000000),
+          Color(0x00000000),
+        ],
+        const [0.0, 0.65, 1.0],
+      );
 
     final List<Color> gradientColors;
     final Color rimColor;
@@ -171,7 +180,7 @@ class Coin extends BodyComponent<CarromGame> with ContactCallbacks {
     if (isPocketed) return;
 
     // 1. Soft drop shadow beneath disc.
-    canvas.drawCircle(_shadowOffset, _radius * 1.03, _shadowPaint);
+    canvas.drawCircle(_shadowOffset, _radius * 1.18, _shadowPaint);
 
     // 2. 3D shaded radial body.
     canvas.drawCircle(Offset.zero, _radius, _discPaint);

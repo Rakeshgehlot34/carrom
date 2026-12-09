@@ -125,6 +125,8 @@ class GameMatchState {
     List<OutcomeBanner> secondaryBanners = const [],
     List<ProfileTrophy> newlyUnlockedTrophies = const [],
     this.turnBannerSeq = 0,
+    this.player1FouledInMatch = false,
+    this.player2FouledInMatch = false,
   })  : gameState = gameState ?? GameState(),
         secondaryBanners = List.unmodifiable(secondaryBanners),
         newlyUnlockedTrophies = List.unmodifiable(newlyUnlockedTrophies);
@@ -153,6 +155,10 @@ class GameMatchState {
 
   /// Monotonically incremented each time a banner triggers its 1.2s animation.
   final int turnBannerSeq;
+
+  /// Tracks per-side fouls within the current match for Clean Sweep milestones.
+  final bool player1FouledInMatch;
+  final bool player2FouledInMatch;
 
   // Convenient pass-through accessors to the pure GameState.
   PlayerId get currentPlayer => gameState.currentPlayer;
@@ -191,6 +197,8 @@ class GameMatchState {
     List<OutcomeBanner>? secondaryBanners,
     List<ProfileTrophy>? newlyUnlockedTrophies,
     int? turnBannerSeq,
+    bool? player1FouledInMatch,
+    bool? player2FouledInMatch,
   }) {
     return GameMatchState(
       gameState: gameState ?? this.gameState,
@@ -209,6 +217,8 @@ class GameMatchState {
       newlyUnlockedTrophies:
           newlyUnlockedTrophies ?? this.newlyUnlockedTrophies,
       turnBannerSeq: turnBannerSeq ?? this.turnBannerSeq,
+      player1FouledInMatch: player1FouledInMatch ?? this.player1FouledInMatch,
+      player2FouledInMatch: player2FouledInMatch ?? this.player2FouledInMatch,
     );
   }
 }
@@ -331,10 +341,16 @@ class TurnManager extends Notifier<GameMatchState> {
 
   void updateAim({required double power, required bool isCanceling}) {
     if (_inactive || state.isGameOver || state.isPaused) return;
+    final clamped = power.clamp(0.0, 1.0);
+    if (state.phase == TurnPhase.aiming &&
+        state.isCancelingAim == isCanceling &&
+        (clamped - state.aimPower).abs() < 0.01) {
+      return;
+    }
     _commitState(
       state.copyWith(
         phase: TurnPhase.aiming,
-        aimPower: power.clamp(0.0, 1.0),
+        aimPower: clamped,
         isCancelingAim: isCanceling,
       ),
     );
@@ -414,13 +430,53 @@ class TurnManager extends Notifier<GameMatchState> {
       team2PartnerName: settings.team2Player2Name,
     );
 
+    final p1Fouled = state.player1FouledInMatch ||
+        (outcome.isFoul && report.shooter == PlayerId.player1);
+    final p2Fouled = state.player2FouledInMatch ||
+        (outcome.isFoul && report.shooter == PlayerId.player2);
+
     List<ProfileTrophy> unlocked = state.newlyUnlockedTrophies;
     if (!wasGameOver && outcome.gameOver != null) {
+      final result = outcome.gameOver!;
+      final matchWinner = result.winner;
+      final winnerCoveredQueen =
+          matchWinner != null && result.queenOwner == matchWinner;
+      final winnerCleanSweep = matchWinner == PlayerId.player1
+          ? !p1Fouled
+          : (matchWinner == PlayerId.player2 ? !p2Fouled : false);
+
+      final String side1Label = state.isTeamMode ? 'Team 1 ($p1Name)' : p1Name;
+      final String side2Label = state.isTeamMode ? 'Team 2 ($p2Name)' : p2Name;
+      final String winnerLabel = result.isDraw
+          ? 'Draw'
+          : (matchWinner == PlayerId.player1 ? side1Label : side2Label);
+      final String? queenOwnerLabel = result.queenOwner == null
+          ? null
+          : (result.queenOwner == PlayerId.player1 ? side1Label : side2Label);
+
+      final historyEntry = MatchHistoryEntry(
+        timestampMs: DateTime.now().millisecondsSinceEpoch,
+        gameMode: state.gameMode,
+        player1Name: side1Label,
+        player2Name: side2Label,
+        player1Score: result.player1Score,
+        player2Score: result.player2Score,
+        winnerLabel: winnerLabel,
+        isDraw: result.isDraw,
+        player1Won: matchWinner == PlayerId.player1,
+        queenOwnerLabel: queenOwnerLabel,
+        player1Clean: !p1Fouled,
+      );
+
       unlocked = ref.read(settingsProvider.notifier).recordMatchResult(
-            isDraw: outcome.gameOver!.isDraw,
-            isPlayer1Winner: outcome.gameOver!.winner == PlayerId.player1,
-            isPlayer2Winner: outcome.gameOver!.winner == PlayerId.player2,
+            isDraw: result.isDraw,
+            isPlayer1Winner: matchWinner == PlayerId.player1,
+            isPlayer2Winner: matchWinner == PlayerId.player2,
             gameMode: state.gameMode,
+            winnerCoveredQueen: winnerCoveredQueen,
+            winnerCleanSweep: winnerCleanSweep,
+            player1Score: result.player1Score,
+            historyEntry: historyEntry,
           );
     }
 
@@ -444,6 +500,8 @@ class TurnManager extends Notifier<GameMatchState> {
       secondaryBanners: secondary,
       newlyUnlockedTrophies: unlocked,
       turnBannerSeq: nextSeq,
+      player1FouledInMatch: p1Fouled,
+      player2FouledInMatch: p2Fouled,
     );
 
     _commitState(nextMatchState);
@@ -489,6 +547,11 @@ class TurnManager extends Notifier<GameMatchState> {
         ? outcome.banners.sublist(1)
         : const <OutcomeBanner>[];
 
+    final p1Fouled = state.player1FouledInMatch ||
+        (outcome.isFoul && state.currentPlayer == PlayerId.player1);
+    final p2Fouled = state.player2FouledInMatch ||
+        (outcome.isFoul && state.currentPlayer == PlayerId.player2);
+
     final nextMatchState = GameMatchState(
       gameState: outcome.nextState,
       gameMode: state.gameMode,
@@ -500,6 +563,8 @@ class TurnManager extends Notifier<GameMatchState> {
       secondaryBanners: secondary,
       turnBannerSeq:
           primary != null ? state.turnBannerSeq + 1 : state.turnBannerSeq,
+      player1FouledInMatch: p1Fouled,
+      player2FouledInMatch: p2Fouled,
     );
 
     _commitState(nextMatchState);

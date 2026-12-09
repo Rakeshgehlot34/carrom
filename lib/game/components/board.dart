@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flame_forge2d/flame_forge2d.dart';
 import 'package:flutter/painting.dart';
 import 'package:carrom_game/core/constants.dart';
+import 'package:carrom_game/core/profile_trophies.dart';
 import 'package:carrom_game/core/theme.dart';
 import 'package:carrom_game/game/carrom_game.dart';
 import 'package:carrom_game/game/logic/rules.dart';
@@ -12,9 +13,12 @@ import 'package:carrom_game/game/logic/rules.dart';
 /// championship markings (center circles, baselines, end circles, corner
 /// arrows), subtle active-player glow, and creates the 4 static cushion walls.
 class Board extends BodyComponent<CarromGame> {
-  Board() : super(priority: 0, renderBody: false);
+  Board({BoardThemeStyle? initialTheme})
+      : _theme = initialTheme ?? BoardThemes.defaultTheme,
+        super(priority: 0, renderBody: false);
 
   PlayerId _activePlayer = PlayerId.player1;
+  BoardThemeStyle _theme;
 
   // Cached geometry & Paint objects for zero per-frame allocations.
   static const double _halfBoard = GameConstants.worldHalfBoard;
@@ -53,15 +57,65 @@ class Board extends BodyComponent<CarromGame> {
   late final Path _centerStarPath;
   late final List<Path> _cornerArrowPaths;
   late final List<Path> _cornerArcPaths;
+  ui.Picture? _staticBoardPicture;
 
   void setActivePlayer(PlayerId player) {
     _activePlayer = player;
+  }
+
+  /// Updates visual wood, frame, and marking paints without rebuilding physics walls.
+  void applyTheme(BoardThemeStyle theme) {
+    if (_theme.id == theme.id) return;
+    _theme = theme;
+    if (isLoaded) {
+      _applyThemePaints(theme);
+      _rebuildStaticPicture();
+    }
+  }
+
+  void _applyThemePaints(BoardThemeStyle theme) {
+    _framePaint.shader = ui.Gradient.linear(
+      const Offset(-_halfBoard, -_halfBoard),
+      const Offset(_halfBoard, _halfBoard),
+      [
+        theme.frameMid,
+        theme.frameOuter,
+        theme.frameSecondaryDark,
+        theme.frameOuter,
+      ],
+      const [0.0, 0.35, 0.72, 1.0],
+    );
+    _frameBevelPaint.color = theme.frameInnerHighlight.withValues(alpha: 0.75);
+    _surfacePaint.shader = ui.Gradient.radial(
+      Offset.zero,
+      _playableHalf * 1.35,
+      [
+        theme.boardCenterWood,
+        theme.boardMidWood,
+        theme.boardEdgeWood,
+      ],
+      const [0.0, 0.65, 1.0],
+    );
+    _grainPaint.color = theme.boardGrain;
+    _linePaint.color = theme.markingPrimary;
+    _thinLinePaint.color = theme.markingPrimary.withValues(alpha: 0.75);
+    _crimsonFillPaint.color = theme.markingAccent;
+    _crimsonStrokePaint.color = theme.markingAccent;
+    _goldStrokePaint.color = theme.goldStroke;
+    _goldFillPaint.color = theme.goldFill;
   }
 
   @override
   Future<void> onLoad() async {
     _initCachedRendering();
     await super.onLoad();
+  }
+
+  @override
+  void onRemove() {
+    _staticBoardPicture?.dispose();
+    _staticBoardPicture = null;
+    super.onRemove();
   }
 
   @override
@@ -164,76 +218,48 @@ class Board extends BodyComponent<CarromGame> {
     );
     _surfaceShadowClipRRect = _surfaceRRect;
 
-    _outerShadowPaint = Paint()
-      ..color = const Color(0x66000000)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.18);
+    _outerShadowPaint = Paint()..color = const Color(0x48000000);
 
-    _framePaint = Paint()
-      ..shader = ui.Gradient.linear(
-        const Offset(-_halfBoard, -_halfBoard),
-        const Offset(_halfBoard, _halfBoard),
-        const [
-          AppTheme.frameMid,
-          AppTheme.frameOuter,
-          Color(0xFF3E2012),
-          AppTheme.frameOuter,
-        ],
-        const [0.0, 0.35, 0.72, 1.0],
-      );
+    _framePaint = Paint();
 
     _frameBevelPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.06
-      ..color = AppTheme.frameInnerHighlight.withValues(alpha: 0.75);
+      ..strokeWidth = 0.06;
 
-    _surfacePaint = Paint()
-      ..shader = ui.Gradient.radial(
-        Offset.zero,
-        _playableHalf * 1.35,
-        const [
-          AppTheme.boardCenterWood,
-          Color(0xFFE7C28C),
-          AppTheme.boardEdgeWood,
-        ],
-        const [0.0, 0.65, 1.0],
-      );
+    _surfacePaint = Paint();
 
     _innerShadowPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.14
-      ..color = const Color(0x45200E05)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.08);
+      ..color = const Color(0x30200E05);
 
     _grainPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.025
-      ..color = AppTheme.boardGrain;
+      ..strokeWidth = 0.025;
 
     _linePaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.036
-      ..strokeCap = StrokeCap.round
-      ..color = AppTheme.markingDark;
+      ..strokeCap = StrokeCap.round;
 
     _thinLinePaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.022
-      ..strokeCap = StrokeCap.round
-      ..color = AppTheme.markingDark.withValues(alpha: 0.75);
+      ..strokeCap = StrokeCap.round;
 
-    _crimsonFillPaint = Paint()..color = AppTheme.markingCrimson;
+    _crimsonFillPaint = Paint();
 
     _crimsonStrokePaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.026
-      ..color = AppTheme.markingCrimson;
+      ..strokeWidth = 0.026;
 
     _goldStrokePaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.024
-      ..color = const Color(0xFFC88A2E);
+      ..strokeWidth = 0.024;
 
-    _goldFillPaint = Paint()..color = const Color(0xFFE4AA4B);
+    _goldFillPaint = Paint();
+
+    _applyThemePaints(_theme);
 
     // Active-player subtle side glow along their baseline.
     const glowHeight = 1.05;
@@ -379,16 +405,21 @@ class Board extends BodyComponent<CarromGame> {
         _cornerArcPaths.add(arcPath);
       }
     }
+
+    _rebuildStaticPicture();
   }
 
-  @override
-  void render(Canvas canvas) {
-    // 1. Soft frame shadow + outer hardwood frame.
+  void _rebuildStaticPicture() {
+    _staticBoardPicture?.dispose();
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+
+    // 1. Frame shadow + outer hardwood frame + bevel.
     canvas.drawRRect(_outerFrameRRect, _outerShadowPaint);
     canvas.drawRRect(_outerFrameRRect, _framePaint);
     canvas.drawRRect(_innerBevelRRect, _frameBevelPaint);
 
-    // 2. Playing surface with subtle wood grain and inner rail shadow.
+    // 2. Playing surface, subtle wood grain, and inner markings.
     canvas.save();
     canvas.clipRRect(_surfaceShadowClipRRect);
     canvas.drawRRect(_surfaceRRect, _surfacePaint);
@@ -396,16 +427,6 @@ class Board extends BodyComponent<CarromGame> {
       canvas.drawPath(path, _grainPaint);
     }
 
-    // 3. Active player baseline glow & subtle baseline band tint.
-    if (_activePlayer == PlayerId.player1) {
-      canvas.drawRect(_p1GlowRect, _p1GlowPaint);
-      canvas.drawRRect(_p1BaselineRRect, _p1BaselineTintPaint);
-    } else {
-      canvas.drawRect(_p2GlowRect, _p2GlowPaint);
-      canvas.drawRRect(_p2BaselineRRect, _p2BaselineTintPaint);
-    }
-
-    // 4. Center circles & decorative star.
     const innerR =
         GameConstants.centerInnerCircleRatio * GameConstants.worldBoardSize;
     const outerR =
@@ -418,13 +439,11 @@ class Board extends BodyComponent<CarromGame> {
     canvas.drawCircle(Offset.zero, innerR, _goldStrokePaint);
     canvas.drawCircle(Offset.zero, innerR * 0.45, _goldFillPaint);
 
-    // 5. Four baselines (bottom P1, top P2, left & right decorative board rails).
     _drawBaseline(canvas, y: GameConstants.baselineYOffsetWorld, horizontal: true);
     _drawBaseline(canvas, y: -GameConstants.baselineYOffsetWorld, horizontal: true);
     _drawBaseline(canvas, y: GameConstants.baselineYOffsetWorld, horizontal: false);
     _drawBaseline(canvas, y: -GameConstants.baselineYOffsetWorld, horizontal: false);
 
-    // 6. Corner diagonal arrows.
     for (final path in _cornerArrowPaths) {
       canvas.drawPath(path, _thinLinePaint);
     }
@@ -432,8 +451,29 @@ class Board extends BodyComponent<CarromGame> {
       canvas.drawPath(arc, _crimsonStrokePaint);
     }
 
-    // Inner frame bevel shadow cast onto the playing surface.
     canvas.drawRRect(_surfaceRRect, _innerShadowPaint);
+    canvas.restore();
+
+    _staticBoardPicture = recorder.endRecording();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final cached = _staticBoardPicture;
+    if (cached != null) {
+      canvas.drawPicture(cached);
+    }
+
+    // Active player baseline glow & subtle baseline band tint drawn dynamically.
+    canvas.save();
+    canvas.clipRRect(_surfaceShadowClipRRect);
+    if (_activePlayer == PlayerId.player1) {
+      canvas.drawRect(_p1GlowRect, _p1GlowPaint);
+      canvas.drawRRect(_p1BaselineRRect, _p1BaselineTintPaint);
+    } else {
+      canvas.drawRect(_p2GlowRect, _p2GlowPaint);
+      canvas.drawRRect(_p2BaselineRRect, _p2BaselineTintPaint);
+    }
     canvas.restore();
   }
 
