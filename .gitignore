@@ -1,0 +1,97 @@
+# ==============================================================================
+# Carrom Game (Flutter / Dart / Android) .gitignore
+# ==============================================================================
+# Note: pubspec.lock is intentionally tracked to ensure reproducible builds
+# for this application package.
+# ==============================================================================
+
+# Miscellaneous / OS / Editor swap & backup files
+*.class
+*.log
+*.pyc
+*.swp
+*.swo
+*~
+*.bak
+*.tmp
+*.orig
+.DS_Store
+Thumbs.db
+desktop.ini
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+
+# IntelliJ IDEA / Android Studio
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so the folder
+# ignore is commented out by default.
+#.vscode/
+.vscode/*.log
+
+# Flutter / Dart / Pub
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.fvm/
+.packages
+.pub-cache/
+.pub/
+/build/
+/coverage/
+.widget_preview/
+**/GeneratedPluginRegistrant.*
+**/generated_plugin_registrant.*
+
+# Android / Gradle / Kotlin / CMake / NDK build artifacts
+android/.gradle/
+android/.kotlin/
+.kotlin/
+android/.cxx/
+android/captures/
+android/local.properties
+android/app/build/
+android/**/build/
+/android/app/debug
+/android/app/profile
+/android/app/release
+android/gradlew
+android/gradlew.bat
+android/gradle/wrapper/gradle-wrapper.jar
+*.apk
+*.ap_
+*.aab
+*.aar
+*.dex
+
+# Obfuscation, symbolication & release build outputs
+app.*.symbols
+app.*.map.json
+**/mapping.txt
+/dist/
+/build/symbols/
+
+# Android release signing keys and credentials (NEVER commit secrets)
+android/key.properties
+android/app/upload-keystore.jks
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.key
+**/*.pem

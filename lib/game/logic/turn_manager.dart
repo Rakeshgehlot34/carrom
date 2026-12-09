@@ -1,0 +1,639 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:carrom_game/core/constants.dart';
+import 'package:carrom_game/core/profile_trophies.dart';
+import 'package:carrom_game/core/settings.dart';
+import 'package:carrom_game/game/logic/rules_engine.dart';
+
+/// Lightweight per-second turn timer driven by the Flame game loop (`dt`).
+///
+/// Whole-second updates flow strictly through [timeLeft] and [isRunning]
+/// [ValueNotifier]s so countdown widgets never force HUD rebuilds every frame.
+class TurnTimer {
+  TurnTimer({
+    this.totalSeconds = GameConstants.turnTimeSeconds,
+  })  : _remaining = totalSeconds,
+        timeLeft = ValueNotifier<int>(totalSeconds.ceil()),
+        isRunning = ValueNotifier<bool>(false);
+
+  final double totalSeconds;
+  final ValueNotifier<int> timeLeft;
+  final ValueNotifier<bool> isRunning;
+
+  double _remaining;
+  bool _disposed = false;
+
+  double get remainingSeconds => _remaining;
+
+  double get progress =>
+      totalSeconds <= 0 ? 0.0 : (_remaining / totalSeconds).clamp(0.0, 1.0);
+
+  void start() {
+    if (_disposed || _remaining <= 0) return;
+    if (!isRunning.value) {
+      isRunning.value = true;
+    }
+  }
+
+  void pause() {
+    if (_disposed) return;
+    if (isRunning.value) {
+      isRunning.value = false;
+    }
+  }
+
+  void reset() {
+    if (_disposed) return;
+    _remaining = totalSeconds;
+    final whole = _remaining.ceil();
+    if (timeLeft.value != whole) {
+      timeLeft.value = whole;
+    }
+    if (isRunning.value) {
+      isRunning.value = false;
+    }
+  }
+
+  void resetAndStart() {
+    if (_disposed) return;
+    _remaining = totalSeconds;
+    final whole = _remaining.ceil();
+    if (timeLeft.value != whole) {
+      timeLeft.value = whole;
+    }
+    if (!isRunning.value) {
+      isRunning.value = true;
+    }
+  }
+
+  /// Advances the countdown by [dt] seconds while running.
+  ({bool secondChanged, int currentSecond, bool timedOut}) tick(double dt) {
+    if (_disposed || !isRunning.value || dt <= 0) {
+      return (
+        secondChanged: false,
+        currentSecond: timeLeft.value,
+        timedOut: false,
+      );
+    }
+
+    _remaining = math.max(0.0, _remaining - dt);
+    final nextWhole = _remaining <= 0.0 ? 0 : _remaining.ceil();
+    final changed = nextWhole != timeLeft.value;
+    if (changed) {
+      timeLeft.value = nextWhole;
+    }
+
+    if (_remaining <= 0.0) {
+      isRunning.value = false;
+      return (
+        secondChanged: changed,
+        currentSecond: 0,
+        timedOut: true,
+      );
+    }
+
+    return (
+      secondChanged: changed,
+      currentSecond: nextWhole,
+      timedOut: false,
+    );
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    timeLeft.dispose();
+    isRunning.dispose();
+  }
+}
+
+/// Combined immutable UI + authoritative [GameState] exposed to Flame and Flutter.
+class GameMatchState {
+  GameMatchState({
+    GameState? gameState,
+    this.gameMode = GameMode.twoPlayer,
+    this.phase = TurnPhase.positioning,
+    this.turnNumber = 1,
+    this.isPaused = false,
+    this.isStrikerPlacementValid = true,
+    this.isCancelingAim = false,
+    this.aimPower = 0.0,
+    this.lastAction = 'Slide striker on baseline & pull back to shoot',
+    this.primaryBanner,
+    List<OutcomeBanner> secondaryBanners = const [],
+    List<ProfileTrophy> newlyUnlockedTrophies = const [],
+    this.turnBannerSeq = 0,
+  })  : gameState = gameState ?? GameState(),
+        secondaryBanners = List.unmodifiable(secondaryBanners),
+        newlyUnlockedTrophies = List.unmodifiable(newlyUnlockedTrophies);
+
+  final GameState gameState;
+  final GameMode gameMode;
+  final TurnPhase phase;
+  final int turnNumber;
+  final bool isPaused;
+  final bool isStrikerPlacementValid;
+  final bool isCancelingAim;
+  final double aimPower;
+
+  /// One-line ticker displayed under the active player's HUD panel.
+  final String lastAction;
+
+  /// Center banner displayed for 1.2s, rotated toward the addressed player.
+  final OutcomeBanner? primaryBanner;
+
+  /// Additional same-shot events (e.g. Queen returned / Turn switched) rendered
+  /// below [primaryBanner].
+  final List<OutcomeBanner> secondaryBanners;
+
+  /// Newly unlocked trophies triggered when this match ended cleanly.
+  final List<ProfileTrophy> newlyUnlockedTrophies;
+
+  /// Monotonically incremented each time a banner triggers its 1.2s animation.
+  final int turnBannerSeq;
+
+  // Convenient pass-through accessors to the pure GameState.
+  PlayerId get currentPlayer => gameState.currentPlayer;
+  PlayerId get breaker => gameState.breaker;
+  int get player1Score => gameState.player1Score;
+  int get player2Score => gameState.player2Score;
+  CoinType get player1Color => gameState.player1Color;
+  CoinType get player2Color => gameState.player2Color;
+  QueenStatus get queenStatus => gameState.queenStatus;
+  PlayerId? get queenOwner => gameState.queenOwner;
+  GameOverResult? get gameOver => gameState.gameOver;
+  PlayerId? get winner => gameState.gameOver?.winner;
+  bool get isDraw => gameState.gameOver?.isDraw ?? false;
+  bool get isGameOver => phase == TurnPhase.gameOver || gameState.isGameOver;
+  bool get isComputerMode => gameMode == GameMode.vsComputer;
+  bool get isTeamMode => gameMode == GameMode.team;
+  bool get isComputerTurn =>
+      isComputerMode && currentPlayer == PlayerId.player2 && !isGameOver;
+  bool get isInputEnabled =>
+      !isPaused &&
+      !isGameOver &&
+      (phase == TurnPhase.positioning || phase == TurnPhase.aiming);
+
+  GameMatchState copyWith({
+    GameState? gameState,
+    GameMode? gameMode,
+    TurnPhase? phase,
+    int? turnNumber,
+    bool? isPaused,
+    bool? isStrikerPlacementValid,
+    bool? isCancelingAim,
+    double? aimPower,
+    String? lastAction,
+    OutcomeBanner? primaryBanner,
+    bool clearPrimaryBanner = false,
+    List<OutcomeBanner>? secondaryBanners,
+    List<ProfileTrophy>? newlyUnlockedTrophies,
+    int? turnBannerSeq,
+  }) {
+    return GameMatchState(
+      gameState: gameState ?? this.gameState,
+      gameMode: gameMode ?? this.gameMode,
+      phase: phase ?? this.phase,
+      turnNumber: turnNumber ?? this.turnNumber,
+      isPaused: isPaused ?? this.isPaused,
+      isStrikerPlacementValid:
+          isStrikerPlacementValid ?? this.isStrikerPlacementValid,
+      isCancelingAim: isCancelingAim ?? this.isCancelingAim,
+      aimPower: aimPower ?? this.aimPower,
+      lastAction: lastAction ?? this.lastAction,
+      primaryBanner:
+          clearPrimaryBanner ? null : (primaryBanner ?? this.primaryBanner),
+      secondaryBanners: secondaryBanners ?? this.secondaryBanners,
+      newlyUnlockedTrophies:
+          newlyUnlockedTrophies ?? this.newlyUnlockedTrophies,
+      turnBannerSeq: turnBannerSeq ?? this.turnBannerSeq,
+    );
+  }
+}
+
+/// Manages turn lifecycle, shot outcome resolution via [RulesEngine], live
+/// [TurnTimer] synchronization, and HUD banner/ticker state.
+class TurnManager extends Notifier<GameMatchState> {
+  final TurnTimer timer = TurnTimer();
+
+  final ValueNotifier<GameState> gameStateNotifier =
+      ValueNotifier<GameState>(GameState());
+  final ValueNotifier<PlayerId> currentPlayerNotifier =
+      ValueNotifier<PlayerId>(PlayerId.player1);
+  final ValueNotifier<int> player1ClearedNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> player2ClearedNotifier = ValueNotifier<int>(0);
+
+  bool _isDisposed = false;
+  GameSettings _cachedSettings = const GameSettings();
+
+  bool get _inactive => _isDisposed || !ref.mounted;
+
+  GameMatchState get currentState =>
+      _inactive ? GameMatchState() : state;
+
+  GameSettings get settings => _cachedSettings;
+
+  GameSettings get _settings => _cachedSettings;
+
+  @override
+  GameMatchState build() {
+    _isDisposed = false;
+    _cachedSettings = ref.read(settingsProvider);
+    ref.listen<GameSettings>(settingsProvider, (previous, next) {
+      _cachedSettings = next;
+      if (previous?.timerEnabled != next.timerEnabled) {
+        applyTimerSetting(next.timerEnabled);
+      }
+    });
+    ref.onDispose(() {
+      _isDisposed = true;
+      timer.dispose();
+      gameStateNotifier.dispose();
+      currentPlayerNotifier.dispose();
+      player1ClearedNotifier.dispose();
+      player2ClearedNotifier.dispose();
+    });
+    return GameMatchState();
+  }
+
+  void _syncNotifiers(GameMatchState next) {
+    if (_isDisposed) return;
+    gameStateNotifier.value = next.gameState;
+    currentPlayerNotifier.value = next.currentPlayer;
+    player1ClearedNotifier.value = next.gameState.clearedOwnCount(PlayerId.player1);
+    player2ClearedNotifier.value = next.gameState.clearedOwnCount(PlayerId.player2);
+  }
+
+  void _commitState(GameMatchState next) {
+    if (_isDisposed) return;
+    state = next;
+    _syncNotifiers(next);
+  }
+
+  /// Syncs the turn timer whenever the user toggles "Turn Timer" in Settings.
+  void applyTimerSetting(bool enabled) {
+    if (_inactive) return;
+    if (!enabled) {
+      timer.pause();
+    } else if (!state.isPaused &&
+        !state.isGameOver &&
+        (state.phase == TurnPhase.positioning ||
+            state.phase == TurnPhase.aiming)) {
+      timer.start();
+    }
+  }
+
+  void startTurnTimer({bool reset = true}) {
+    if (_inactive || state.isGameOver || state.isPaused) return;
+    if (!_settings.timerEnabled) {
+      timer.reset();
+      return;
+    }
+    if (reset) {
+      timer.resetAndStart();
+    } else {
+      timer.start();
+    }
+  }
+
+  void pauseTurnTimer() {
+    if (_inactive) return;
+    timer.pause();
+  }
+
+  void resumeTurnTimer() {
+    if (_inactive || state.isPaused || state.isGameOver) return;
+    if (!_settings.timerEnabled) return;
+    if (state.phase == TurnPhase.positioning ||
+        state.phase == TurnPhase.aiming) {
+      timer.start();
+    }
+  }
+
+  void setPaused(bool paused) {
+    if (_inactive || state.isPaused == paused) return;
+    if (paused) {
+      timer.pause();
+      _commitState(state.copyWith(isPaused: true));
+    } else {
+      final next = state.copyWith(isPaused: false);
+      _commitState(next);
+      resumeTurnTimer();
+    }
+  }
+
+  void setStrikerPlacementValid(bool valid) {
+    if (_inactive || state.isStrikerPlacementValid == valid) return;
+    _commitState(state.copyWith(isStrikerPlacementValid: valid));
+  }
+
+  void updateAim({required double power, required bool isCanceling}) {
+    if (_inactive || state.isGameOver || state.isPaused) return;
+    _commitState(
+      state.copyWith(
+        phase: TurnPhase.aiming,
+        aimPower: power.clamp(0.0, 1.0),
+        isCancelingAim: isCanceling,
+      ),
+    );
+  }
+
+  void cancelAim() {
+    if (_inactive) return;
+    if (state.phase == TurnPhase.aiming ||
+        state.aimPower != 0.0 ||
+        state.isCancelingAim) {
+      _commitState(
+        state.copyWith(
+          phase: TurnPhase.positioning,
+          aimPower: 0.0,
+          isCancelingAim: false,
+        ),
+      );
+    }
+  }
+
+  /// Locks input and stops the countdown clock while pieces are moving.
+  void beginShot() {
+    if (_inactive || state.isGameOver) return;
+    if (state.phase != TurnPhase.positioning && state.phase != TurnPhase.aiming) {
+      return;
+    }
+    timer.pause();
+    _commitState(
+      state.copyWith(
+        phase: TurnPhase.moving,
+        aimPower: 0.0,
+        isCancelingAim: false,
+      ),
+    );
+  }
+
+  String _effectivePlayer2Name(GameSettings settings, GameMode mode) {
+    switch (mode) {
+      case GameMode.vsComputer:
+        return GameConstants.computerPlayerName;
+      case GameMode.team:
+        return settings.team2Player1Name;
+      case GameMode.twoPlayer:
+        return settings.player2Name;
+    }
+  }
+
+  /// Calls pure [RulesEngine.resolveShot] with [report] and applies the
+  /// resulting [ShotOutcome] cleanly to match state and banners.
+  ShotOutcome applyShotReport(
+    ShotReport report, {
+    String? player1Name,
+    String? player2Name,
+  }) {
+    final settings = _settings;
+    final p1Name = player1Name ?? settings.player1Name;
+    final p2Name =
+        player2Name ?? _effectivePlayer2Name(settings, state.gameMode);
+
+    if (_isDisposed || !ref.mounted) {
+      return RulesEngine.resolveShot(
+        GameState(),
+        report,
+        player1Name: p1Name,
+        player2Name: p2Name,
+      );
+    }
+
+    final wasGameOver = state.isGameOver;
+    final outcome = RulesEngine.resolveShot(
+      state.gameState,
+      report,
+      player1Name: p1Name,
+      player2Name: p2Name,
+      isTeamMode: state.isTeamMode,
+      team1PartnerName: settings.team1PartnerName,
+      team2PartnerName: settings.team2Player2Name,
+    );
+
+    List<ProfileTrophy> unlocked = state.newlyUnlockedTrophies;
+    if (!wasGameOver && outcome.gameOver != null) {
+      unlocked = ref.read(settingsProvider.notifier).recordMatchResult(
+            isDraw: outcome.gameOver!.isDraw,
+            isPlayer1Winner: outcome.gameOver!.winner == PlayerId.player1,
+            isPlayer2Winner: outcome.gameOver!.winner == PlayerId.player2,
+            gameMode: state.gameMode,
+          );
+    }
+
+    final primary = outcome.banners.isNotEmpty ? outcome.banners.first : null;
+    final secondary = outcome.banners.length > 1
+        ? outcome.banners.sublist(1)
+        : const <OutcomeBanner>[];
+    final nextSeq = primary != null ? state.turnBannerSeq + 1 : state.turnBannerSeq;
+
+    final nextPhase =
+        outcome.gameOver != null ? TurnPhase.gameOver : TurnPhase.positioning;
+
+    final nextMatchState = GameMatchState(
+      gameState: outcome.nextState,
+      gameMode: state.gameMode,
+      phase: nextPhase,
+      turnNumber: state.turnNumber + 1,
+      isPaused: state.isPaused,
+      lastAction: outcome.lastAction,
+      primaryBanner: primary,
+      secondaryBanners: secondary,
+      newlyUnlockedTrophies: unlocked,
+      turnBannerSeq: nextSeq,
+    );
+
+    _commitState(nextMatchState);
+
+    if (outcome.gameOver != null || !settings.timerEnabled || state.isPaused) {
+      timer.reset();
+    } else {
+      timer.resetAndStart();
+    }
+
+    return outcome;
+  }
+
+  /// Handles 30-second countdown expiration via [RulesEngine.resolveTimeout].
+  ShotOutcome handleTurnTimeout({
+    String? player1Name,
+    String? player2Name,
+  }) {
+    final settings = _settings;
+    final p1Name = player1Name ?? settings.player1Name;
+    final p2Name =
+        player2Name ?? _effectivePlayer2Name(settings, state.gameMode);
+
+    if (_isDisposed || !ref.mounted) {
+      return RulesEngine.resolveTimeout(
+        GameState(),
+        player1Name: p1Name,
+        player2Name: p2Name,
+      );
+    }
+
+    final outcome = RulesEngine.resolveTimeout(
+      state.gameState,
+      player1Name: p1Name,
+      player2Name: p2Name,
+      isTeamMode: state.isTeamMode,
+      team1PartnerName: settings.team1PartnerName,
+      team2PartnerName: settings.team2Player2Name,
+    );
+
+    final primary = outcome.banners.isNotEmpty ? outcome.banners.first : null;
+    final secondary = outcome.banners.length > 1
+        ? outcome.banners.sublist(1)
+        : const <OutcomeBanner>[];
+
+    final nextMatchState = GameMatchState(
+      gameState: outcome.nextState,
+      gameMode: state.gameMode,
+      phase: outcome.gameOver != null ? TurnPhase.gameOver : TurnPhase.positioning,
+      turnNumber: state.turnNumber + 1,
+      isPaused: state.isPaused,
+      lastAction: outcome.lastAction,
+      primaryBanner: primary,
+      secondaryBanners: secondary,
+      turnBannerSeq:
+          primary != null ? state.turnBannerSeq + 1 : state.turnBannerSeq,
+    );
+
+    _commitState(nextMatchState);
+
+    if (outcome.gameOver != null || !settings.timerEnabled || state.isPaused) {
+      timer.reset();
+    } else {
+      timer.resetAndStart();
+    }
+
+    return outcome;
+  }
+
+  /// Switches the active match mode on demand (primarily used by tests).
+  void setGameMode(GameMode mode) {
+    if (_inactive || state.gameMode == mode) return;
+    _commitState(state.copyWith(gameMode: mode));
+  }
+
+  /// Starts either a Rematch (swaps colors + alternates breaker) or a clean
+  /// Match 1 restart (P1 = White, P1 breaks first).
+  void resetMatch({
+    bool swapColorsAndBreaker = false,
+    GameMode? gameMode,
+  }) {
+    if (_inactive) return;
+    final settings = _settings;
+    final activeMode = gameMode ?? state.gameMode;
+    final freshGame = swapColorsAndBreaker
+        ? state.gameState.forRematch()
+        : GameState();
+    final breakerName = freshGame.breaker == PlayerId.player1
+        ? settings.player1Name
+        : _effectivePlayer2Name(settings, activeMode);
+    final breakerLabel = activeMode == GameMode.team
+        ? '${freshGame.breaker == PlayerId.player1 ? 'Team 1' : 'Team 2'} • $breakerName'
+        : breakerName;
+    final breakerColor = freshGame.colorOf(freshGame.breaker).displayLabel;
+
+    final startBanner = OutcomeBanner(
+      message: '$breakerLabel breaks ($breakerColor)',
+      kind: BannerKind.turnSwitched,
+      targetPlayer: freshGame.breaker,
+    );
+
+    _commitState(
+      GameMatchState(
+        gameState: freshGame,
+        gameMode: activeMode,
+        phase: TurnPhase.positioning,
+        turnNumber: 1,
+        isPaused: false,
+        lastAction: '$breakerLabel ($breakerColor) breaks first',
+        primaryBanner: startBanner,
+        secondaryBanners: const [],
+        turnBannerSeq: state.turnBannerSeq + 1,
+      ),
+    );
+
+    if (settings.timerEnabled) {
+      timer.resetAndStart();
+    } else {
+      timer.reset();
+    }
+  }
+}
+
+final turnManagerProvider =
+    NotifierProvider<TurnManager, GameMatchState>(TurnManager.new);
+
+final gameStateProvider = Provider<GameState>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.gameState)),
+);
+
+final gameModeProvider = Provider<GameMode>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.gameMode)),
+);
+
+final currentPlayerProvider = Provider<PlayerId>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.currentPlayer)),
+);
+
+final turnPhaseProvider = Provider<TurnPhase>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.phase)),
+);
+
+final isGameOverProvider = Provider<bool>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.isGameOver)),
+);
+
+final isPausedProvider = Provider<bool>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.isPaused)),
+);
+
+final player1ScoreProvider = Provider<int>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.player1Score)),
+);
+
+final player2ScoreProvider = Provider<int>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.player2Score)),
+);
+
+final player1ColorProvider = Provider<CoinType>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.player1Color)),
+);
+
+final player2ColorProvider = Provider<CoinType>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.player2Color)),
+);
+
+final player1ClearedProvider = Provider<int>(
+  (ref) => ref.watch(
+    turnManagerProvider.select((s) => s.gameState.clearedOwnCount(PlayerId.player1)),
+  ),
+);
+
+final player2ClearedProvider = Provider<int>(
+  (ref) => ref.watch(
+    turnManagerProvider.select((s) => s.gameState.clearedOwnCount(PlayerId.player2)),
+  ),
+);
+
+final queenStatusProvider = Provider<QueenStatus>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.queenStatus)),
+);
+
+final queenHolderProvider = Provider<PlayerId?>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.queenOwner)),
+);
+
+final lastActionProvider = Provider<String>(
+  (ref) => ref.watch(turnManagerProvider.select((s) => s.lastAction)),
+);
+
+final turnTimerProvider = Provider<TurnTimer>(
+  (ref) => ref.watch(turnManagerProvider.notifier).timer,
+);
