@@ -385,5 +385,28 @@ void main() {
     expect(postState.gameState.player1Shots, 1);
     expect(postState.currentPlayer, PlayerId.player1);
     expect(tester.takeException(), isNull);
+
+    // Toggle Practice Drill Hint on -> notifier tracks active hint; firing shot clears it cleanly.
+    game.toggleDrillHint();
+    expect(container.read(turnManagerProvider.notifier).drillHintVisibleNotifier.value, isTrue);
+
+    // Striker Rail sync: setStrikerNormalizedX moves physical striker and updates notifier.
+    game.setStrikerNormalizedX(0.6);
+    final movedStriker = game.world.children.whereType<Striker>().single;
+    expect(
+      movedStriker.body.position.x,
+      closeTo(0.6 * GameConstants.baselineHalfLengthWorld, 0.02),
+    );
+    expect(
+      container.read(turnManagerProvider.notifier).strikerNormalizedXNotifier.value,
+      closeTo(0.6, 0.01),
+    );
+
+    // Shoot again -> clears hint visibility automatically on shot launch.
+    game.onBoardDragStart(movedStriker.body.position.clone());
+    game.onBoardDragUpdate(movedStriker.body.position + Vector2(0.0, 0.9));
+    game.onBoardDragEnd();
+    expect(container.read(turnManagerProvider.notifier).drillHintVisibleNotifier.value, isFalse);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -362,6 +362,15 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                           _RankCard(rank: i + 1, standing: standings[i]),
                           const SizedBox(height: GameConstants.space12),
                         ],
+                        if (settings.rivalRecords.isNotEmpty) ...[
+                          _HeadToHeadRivalriesCard(
+                            records: settings.rivalRecords,
+                            p2Accent: ProfileColorPresets.colorAt(
+                              settings.player2AvatarColorIndex,
+                            ),
+                          ),
+                          const SizedBox(height: GameConstants.space12),
+                        ],
                         const SizedBox(height: GameConstants.space4),
                         _TrophyMilestonesCard(
                           totalWins: totalWins,
@@ -393,6 +402,114 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _HeadToHeadRivalriesCard extends StatelessWidget {
+  const _HeadToHeadRivalriesCard({
+    required this.records,
+    required this.p2Accent,
+  });
+
+  final List<RivalRecord> records;
+  final Color p2Accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = records.take(4).toList();
+    return Container(
+      key: const ValueKey<String>('leaderboard_rivalries_card'),
+      padding: const EdgeInsets.all(GameConstants.space16),
+      decoration: BoxDecoration(
+        color: AppTheme.hudSurface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.hudBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.sports_mma_rounded, color: AppTheme.queenGold, size: 18),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Head-to-Head Rivalries',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (var i = 0; i < visible.length; i++) ...[
+            if (i > 0) const Divider(height: 14, color: AppTheme.hudBorder),
+            Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: visible[i].opponentName ==
+                            GameConstants.computerPlayerName
+                        ? AppTheme.strikerRim
+                        : p2Accent,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'vs ${visible[i].opponentName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppTheme.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '${visible[i].wins}W–${visible[i].losses}L'
+                  '${visible[i].draws > 0 ? '–${visible[i].draws}D' : ''}',
+                  style: const TextStyle(
+                    color: AppTheme.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.queenGold.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '${visible[i].winRatePct}%',
+                    style: const TextStyle(
+                      color: AppTheme.queenGold,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }

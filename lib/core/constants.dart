@@ -274,6 +274,8 @@ class GameConstants {
   static const String sfxWallHit = 'wall_hit.wav';
   static const String sfxPocketDrop = 'pocket_drop.wav';
   static const String sfxWin = 'win.wav';
+  static const String sfxFoul = 'foul.wav';
+  static const String sfxQueenCover = 'queen_cover.wav';
 
   /// Minimum relative approach speed to trigger a collision click sound.
   static const double minAudioHitSpeed = 0.7;
@@ -333,7 +335,7 @@ class GameConstants {
   // Home Screen & Menu Ergonomics (4/8/12/16/24 spacing scale, Phase 2)
   // ---------------------------------------------------------------------------
 
-  static const String appVersionLabel = 'Carrom v1.0.0+1';
+  static const String appVersionLabel = 'Carrom v1.1.0+2';
 
   static const double space4 = 4.0;
   static const double space8 = 8.0;

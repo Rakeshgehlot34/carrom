@@ -1542,6 +1542,79 @@ void main() {
       expect(find.byType(GameScreen), findsOneWidget);
       expect(container.read(turnManagerProvider).player1Score, 60);
       expect(container.read(computerDifficultyProvider), ComputerDifficulty.easy);
+      expect(find.byKey(const ValueKey<String>('striker_position_rail')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Practice Drill Hint button & Leaderboard Rivalries card render without overflow on 360x640 @ 1.3x', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(settingsProvider.notifier).recordMatchResult(
+            isDraw: false,
+            isPlayer1Winner: true,
+            gameMode: GameMode.twoPlayer,
+            opponentName: 'Rohan',
+          );
+
+      // 1. Leaderboard displays Head-to-Head Rivalries cleanly.
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 640),
+              textScaler: TextScaler.linear(1.3),
+            ),
+            child: const CarromApp(home: LeaderboardScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('leaderboard_rivalries_card')), findsOneWidget);
+      expect(find.text('vs Rohan'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // 2. GameScreen in Drill mode shows Hint button and Striker Rail without overflow.
+      container
+          .read(turnManagerProvider.notifier)
+          .startChallenge(CarromChallenges.catalog.first);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 640),
+              textScaler: TextScaler.linear(1.3),
+            ),
+            child: const CarromApp(
+              key: ValueKey<String>('drill_hint_test_app'),
+              home: GameScreen(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byKey(const ValueKey<String>('challenge_hint_btn')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('striker_position_rail')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey<String>('challenge_hint_btn')));
+      await tester.pump();
+      expect(
+        container.read(turnManagerProvider.notifier).drillHintVisibleNotifier.value,
+        isTrue,
+      );
       expect(tester.takeException(), isNull);
     });
   });

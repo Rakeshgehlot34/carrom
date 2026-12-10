@@ -132,6 +132,58 @@ void main() {
       notifier.resetToDefaults();
       expect(container.read(settingsProvider).totalChallengeStars, 3);
     });
+
+    test('SettingsNotifier aggregates Head-to-Head RivalRecord across 2P and vsComputer', () {
+      SharedPreferences.setMockInitialValues({});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(settingsProvider.notifier);
+      notifier.recordMatchResult(
+        isDraw: false,
+        isPlayer1Winner: true,
+        gameMode: GameMode.twoPlayer,
+        opponentName: 'Rohan',
+      );
+      notifier.recordMatchResult(
+        isDraw: false,
+        isPlayer2Winner: true,
+        gameMode: GameMode.twoPlayer,
+        opponentName: 'Rohan',
+      );
+      notifier.recordMatchResult(
+        isDraw: false,
+        isPlayer1Winner: true,
+        gameMode: GameMode.vsComputer,
+      );
+
+      final rivals = container.read(settingsProvider).rivalRecords;
+      expect(rivals.length, 2);
+      final cpu = rivals.firstWhere(
+        (r) => r.opponentName == GameConstants.computerPlayerName,
+      );
+      final rohan = rivals.firstWhere((r) => r.opponentName == 'Rohan');
+      expect(cpu.wins, 1);
+      expect(cpu.losses, 0);
+      expect(rohan.wins, 1);
+      expect(rohan.losses, 1);
+      expect(rohan.winRatePct, 50);
+
+      // Team 2v2 does not pollute individual 1v1 rival list.
+      notifier.recordMatchResult(
+        isDraw: false,
+        isPlayer1Winner: true,
+        gameMode: GameMode.team,
+        opponentName: 'Team 2',
+      );
+      expect(container.read(settingsProvider).rivalRecords.length, 2);
+
+      // resetToDefaults keeps career rivalries intact; resetProfileStats clears them.
+      notifier.resetToDefaults();
+      expect(container.read(settingsProvider).rivalRecords.length, 2);
+      notifier.resetProfileStats();
+      expect(container.read(settingsProvider).rivalRecords, isEmpty);
+    });
   });
 }
 

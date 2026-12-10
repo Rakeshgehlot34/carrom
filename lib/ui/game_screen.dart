@@ -137,6 +137,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
                         BoardLayoutMetrics.fromConstraints(constraints);
                     final pauseSize =
                         (layout.availableWidth * 0.095).clamp(34.0, 44.0);
+                    final extraH = math.max(
+                      0.0,
+                      layout.availableHeight - layout.hudHeight - layout.boardSize,
+                    );
+                    final showRail = extraH >= 26.0;
+                    final railHeight = math.min(28.0, extraH - 4.0);
 
                     return Column(
                       children: [
@@ -155,6 +161,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                         ? _ChallengeHeaderBar(
                                             challenge: activeChallenge,
                                             layout: layout,
+                                            onToggleHint: _game.toggleDrillHint,
                                           )
                                         : Center(
                                             child: gameMode ==
@@ -222,32 +229,48 @@ class _GameScreenState extends ConsumerState<GameScreen>
                           ),
                         ),
                         SizedBox(height: layout.verticalGap),
-                        // Square Carrom board + outcome banner centered cleanly.
+                        // Square Carrom board + outcome banner + tactile Striker Rail centered cleanly.
                         Expanded(
                           child: Center(
-                            child: SizedBox.square(
-                              dimension: layout.boardSize,
-                              child: Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  Positioned.fill(
-                                    child: RepaintBoundary(
-                                      child: ClipRRect(
-                                        clipBehavior: Clip.hardEdge,
-                                        borderRadius: BorderRadius.circular(
-                                          layout.boardSize * 0.042,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox.square(
+                                  dimension: layout.boardSize,
+                                  child: Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      Positioned.fill(
+                                        child: RepaintBoundary(
+                                          child: ClipRRect(
+                                            clipBehavior: Clip.hardEdge,
+                                            borderRadius: BorderRadius.circular(
+                                              layout.boardSize * 0.042,
+                                            ),
+                                            child: GameWidget<CarromGame>(
+                                              game: _game,
+                                            ),
+                                          ),
                                         ),
-                                        child: GameWidget<CarromGame>(game: _game),
                                       ),
-                                    ),
+                                      _CompactFinePowerRail(
+                                        game: _game,
+                                        boardSize: layout.boardSize,
+                                      ),
+                                      TurnChangeBanner(layout: layout),
+                                    ],
                                   ),
-                                  _CompactFinePowerRail(
-                                    game: _game,
-                                    boardSize: layout.boardSize,
+                                ),
+                                if (showRail) ...[
+                                  const SizedBox(height: 4),
+                                  SizedBox(
+                                    height: railHeight,
+                                    width: layout.boardSize * 0.64,
+                                    child: _StrikerPositionRail(game: _game),
                                   ),
-                                  TurnChangeBanner(layout: layout),
                                 ],
-                              ),
+                              ],
                             ),
                           ),
                         ),
@@ -350,6 +373,155 @@ class _PauseCornerButton extends StatelessWidget {
   }
 }
 
+class _StrikerPositionRail extends ConsumerWidget {
+  const _StrikerPositionRail({required this.game});
+
+  final CarromGame game;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notifier = ref.read(turnManagerProvider.notifier);
+    final phase = ref.watch(turnPhaseProvider);
+    final isComputerTurn = ref.watch(
+      turnManagerProvider.select((s) => s.isComputerTurn),
+    );
+    final isPaused = ref.watch(isPausedProvider);
+    final isGameOver = ref.watch(isGameOverProvider);
+    final isValid = ref.watch(
+      turnManagerProvider.select((s) => s.isStrikerPlacementValid),
+    );
+    final activeColor = ref.watch(currentPlayerProvider) == PlayerId.player1
+        ? AppTheme.queenGold
+        : AppTheme.strikerRim;
+
+    final enabled = !isPaused &&
+        !isGameOver &&
+        !isComputerTurn &&
+        phase == TurnPhase.positioning;
+    final tint = isValid ? activeColor : AppTheme.foulRed;
+    final railAlpha = enabled ? 1.0 : 0.4;
+
+    void handleTouch(BuildContext trackCtx, Offset localPos) {
+      if (!enabled) return;
+      final box = trackCtx.findRenderObject() as RenderBox?;
+      final w = box?.size.width ?? 180.0;
+      const knobPad = 10.0;
+      final usable = math.max(1.0, w - knobPad * 2.0);
+      final norm = (((localPos.dx - knobPad) / usable) * 2.0 - 1.0).clamp(
+        -1.0,
+        1.0,
+      );
+      game.setStrikerNormalizedX(norm);
+    }
+
+    return Container(
+      key: const ValueKey<String>('striker_position_rail'),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.hudSurface.withValues(alpha: enabled ? 0.96 : 0.65),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: tint.withValues(alpha: enabled ? 0.65 : 0.25),
+          width: 1.1,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.swap_horiz_rounded,
+            size: 14,
+            color: AppTheme.textSecondary.withValues(alpha: railAlpha),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Builder(
+              builder: (trackCtx) {
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (d) => handleTouch(trackCtx, d.localPosition),
+                  onHorizontalDragStart: (d) =>
+                      handleTouch(trackCtx, d.localPosition),
+                  onHorizontalDragUpdate: (d) =>
+                      handleTouch(trackCtx, d.localPosition),
+                  child: SizedBox(
+                    height: double.infinity,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        // Baseline bar + end-circle markers.
+                        Container(
+                          height: 4,
+                          margin: const EdgeInsets.symmetric(horizontal: 6),
+                          decoration: BoxDecoration(
+                            color: AppTheme.hudBorder.withValues(
+                              alpha: railAlpha,
+                            ),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _RailEndCircle(color: tint.withValues(alpha: railAlpha)),
+                            _RailEndCircle(color: tint.withValues(alpha: railAlpha)),
+                          ],
+                        ),
+                        ValueListenableBuilder<double>(
+                          valueListenable: notifier.strikerNormalizedXNotifier,
+                          builder: (context, normX, _) {
+                            return Align(
+                              alignment: Alignment(normX.clamp(-1.0, 1.0), 0),
+                              child: Container(
+                                key: const ValueKey<String>(
+                                  'striker_rail_puck',
+                                ),
+                                width: 16,
+                                height: 16,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: AppTheme.player1Accent
+                                      .withValues(alpha: railAlpha),
+                                  border: Border.all(
+                                    color: tint.withValues(alpha: railAlpha),
+                                    width: 2.2,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RailEndCircle extends StatelessWidget {
+  const _RailEndCircle({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 7,
+      height: 7,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: AppTheme.markingCrimson.withValues(alpha: 0.75),
+        border: Border.all(color: color, width: 1.0),
+      ),
+    );
+  }
+}
+
 class _CompactFinePowerRail extends ConsumerWidget {
   const _CompactFinePowerRail({
     required this.game,
@@ -383,58 +555,73 @@ class _CompactFinePowerRail extends ConsumerWidget {
     }
 
     final barHeight = (boardSize * 0.34).clamp(96.0, 152.0);
+    final fillColor = power > 0.75 ? AppTheme.foulRed : AppTheme.queenGold;
+
+    void handlePowerTouch(BuildContext trackCtx, Offset localPos) {
+      final box = trackCtx.findRenderObject() as RenderBox?;
+      final h = math.max(1.0, box?.size.height ?? barHeight);
+      final normalized = (1.0 - (localPos.dy / h)).clamp(0.06, 1.0);
+      game.setFineAimPower(normalized);
+    }
+
     return Positioned(
       right: 4,
-      child: IgnorePointer(
-        ignoring: false,
-        child: Container(
-          key: const ValueKey<String>('compact_power_rail'),
-          width: 32,
-          height: barHeight,
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          decoration: BoxDecoration(
-            color: AppTheme.backgroundDark.withValues(alpha: 0.78),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: AppTheme.queenGold.withValues(alpha: 0.65),
-              width: 1.1,
+      child: Container(
+        key: const ValueKey<String>('compact_power_rail'),
+        width: 30,
+        height: barHeight,
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+        decoration: BoxDecoration(
+          color: AppTheme.backgroundDark.withValues(alpha: 0.80),
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(
+            color: AppTheme.queenGold.withValues(alpha: 0.65),
+            width: 1.1,
+          ),
+        ),
+        child: Column(
+          children: [
+            Text(
+              '${(power * 100).round()}',
+              style: const TextStyle(
+                color: AppTheme.queenGold,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w900,
+              ),
             ),
-          ),
-          child: Column(
-            children: [
-              Text(
-                '${(power * 100).round()}',
-                style: const TextStyle(
-                  color: AppTheme.queenGold,
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              Expanded(
-                child: RotatedBox(
-                  quarterTurns: 3,
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 4,
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 6,
+            const SizedBox(height: 4),
+            Expanded(
+              child: Builder(
+                builder: (trackCtx) {
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: (d) => handlePowerTouch(trackCtx, d.localPosition),
+                    onVerticalDragUpdate: (d) =>
+                        handlePowerTouch(trackCtx, d.localPosition),
+                    child: Container(
+                      width: 8,
+                      decoration: BoxDecoration(
+                        color: AppTheme.hudBorder,
+                        borderRadius: BorderRadius.circular(999),
                       ),
-                      overlayShape: SliderComponentShape.noOverlay,
-                      activeTrackColor: power > 0.75
-                          ? AppTheme.foulRed
-                          : AppTheme.queenGold,
-                      inactiveTrackColor: AppTheme.hudBorder,
-                      thumbColor: Colors.white,
+                      clipBehavior: Clip.antiAlias,
+                      alignment: Alignment.bottomCenter,
+                      child: FractionallySizedBox(
+                        heightFactor: power.clamp(0.04, 1.0),
+                        widthFactor: 1.0,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: fillColor,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                      ),
                     ),
-                    child: Slider(
-                      value: power.clamp(0.0, 1.0),
-                      onChanged: game.setFineAimPower,
-                    ),
-                  ),
-                ),
+                  );
+                },
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -490,13 +677,16 @@ class _ChallengeHeaderBar extends ConsumerWidget {
   const _ChallengeHeaderBar({
     required this.challenge,
     required this.layout,
+    required this.onToggleHint,
   });
 
   final CarromChallenge challenge;
   final BoardLayoutMetrics layout;
+  final VoidCallback onToggleHint;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final notifier = ref.read(turnManagerProvider.notifier);
     final shots = ref.watch(
       turnManagerProvider.select((s) => s.gameState.player1Shots),
     );
@@ -543,7 +733,39 @@ class _ChallengeHeaderBar extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
+          ValueListenableBuilder<bool>(
+            valueListenable: notifier.drillHintVisibleNotifier,
+            builder: (context, hintVisible, _) {
+              return InkWell(
+                key: const ValueKey<String>('challenge_hint_btn'),
+                onTap: onToggleHint,
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: hintVisible
+                        ? AppTheme.strikerRim.withValues(alpha: 0.22)
+                        : AppTheme.backgroundDark,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: hintVisible
+                          ? AppTheme.strikerRim
+                          : AppTheme.hudBorder,
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.lightbulb_outline_rounded,
+                    size: 16,
+                    color: hintVisible
+                        ? AppTheme.strikerRim
+                        : AppTheme.textSecondary,
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(width: 6),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(

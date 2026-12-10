@@ -723,3 +723,52 @@ class ProfileColorPresets {
       labels[index.clamp(0, labels.length - 1)];
 }
 
+/// Persistent head-to-head match summary against a specific opponent.
+@immutable
+class RivalRecord {
+  const RivalRecord({
+    required this.opponentName,
+    required this.wins,
+    required this.losses,
+    required this.draws,
+    required this.lastPlayedMs,
+  });
+
+  final String opponentName;
+  final int wins;
+  final int losses;
+  final int draws;
+  final int lastPlayedMs;
+
+  int get totalMatches => wins + losses + draws;
+
+  int get winRatePct => totalMatches <= 0
+      ? 0
+      : ((wins / totalMatches) * 100).clamp(0, 100).round();
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'n': opponentName,
+        'w': wins,
+        'l': losses,
+        'd': draws,
+        't': lastPlayedMs,
+      };
+
+  static RivalRecord? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    try {
+      final name = (raw['n'] as String?)?.trim() ?? '';
+      if (name.isEmpty) return null;
+      return RivalRecord(
+        opponentName: name,
+        wins: math.max(0, (raw['w'] as num?)?.toInt() ?? 0),
+        losses: math.max(0, (raw['l'] as num?)?.toInt() ?? 0),
+        draws: math.max(0, (raw['d'] as num?)?.toInt() ?? 0),
+        lastPlayedMs: math.max(0, (raw['t'] as num?)?.toInt() ?? 0),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+

@@ -6,15 +6,21 @@ A responsive, single-board Android Carrom game built with **Flutter**, **Flame**
 
 ## Features
 
-- **Three Game Modes**:
+- **Three Multiplayer Modes + Solo Practice Drills**:
   - **2 Players** (`GameMode.twoPlayer`): Pass-and-play on opposite ends of one portrait device (Player 1 at bottom, Player 2 at top with 180°-rotated HUD).
-  - **vs Computer** (`GameMode.vsComputer`): Player 1 plays against the built-in tactical `ComputerShotSolver` (computed locally from board geometry — no external AI/API), complete with baseline positioning and aim-line animations.
+  - **vs Computer** (`GameMode.vsComputer`): Player 1 plays against the tactical `ComputerShotSolver` with selectable **Easy / Medium / Pro** difficulty tiers (`ComputerDifficulty`) — computed locally from board geometry with no external APIs.
   - **Team (2v2)** (`GameMode.team`): Two teams of two players rotating seats sequentially across sides (`A1 -> B1 -> A2 -> B2 -> A1`) while preserving extra turns on scoring shots.
-- **Complete Pure-Dart Rules Engine (`lib/game/logic/rules_engine.dart`)**:
-  - 19-coin hexagonal break rack (1 Queen, 9 White, 9 Black); **Rematch** alternates first breaker and swaps coin colors.
-  - Queen cover workflow (`pendingCover` -> `+50` on own-coin cover on the same or next shot, otherwise returned to center).
-  - Foul detection (striker pocketed, striker off-board, or 3rd consecutive timeout) with most-recent own-coin return or flat `-10` penalty when no own coin has been pocketed.
+  - **Practice Drills** (`CarromChallenges`): 6 curated solo trick-shot drills with 0–18 star progression and optional live tactical **Hint** trajectories.
+- **Rulesets, Formats & Complete Pure-Dart Rules Engine (`lib/game/logic/rules_engine.dart`)**:
+  - Switch between **Freestyle Points** (`White = 20`, `Black = 10`, `Queen = 50`) and **Classic Black & White** (`+1` per assigned coin, `+3` Queen bonus, first to clear all 9 own coins with Queen covered wins).
+  - Play **Single Match** or **Best of 3** series (`MatchFormat.bestOfThree`), automatically persisting settled boards via **Resume Saved Match** on the Home screen.
+  - 19-coin hexagonal break rack (1 Queen, 9 White, 9 Black); **Rematch / Next Round** alternates first breaker and swaps coin colors.
+  - Queen cover workflow (`pendingCover` -> covered on own-coin pocket on same or immediate next shot, otherwise returned to center).
+  - Foul detection (striker pocketed, striker off-board, or 3rd consecutive timeout) with most-recent own-coin return or flat penalty when no own coin has been pocketed.
   - Last-own-coin rule (returns if the Queen is still unresolved) and non-foul center return for coins knocked off the board.
+- **Aim Optics, Drop FX & Tactile Baseline Rail**:
+  - Swept-circle `AimOptics` previews ghost impact rings, coin deflection vectors, and mirror cushion reflections (`AimIndicator`), paired with pocket suction/floating score animations (`PocketDropEffectComponent`, `FloatingScorePopup`), break sparkles, and foul/Queen chimes.
+  - Tactile baseline **Striker Rail** below the board + **Bottom-Edge Aim Assist** (`compactEdgeAimAssist`) & live side power rail keep aiming comfortable on compact phones.
 - **Realistic Forge2D Physics & 60% Pocket Capture (`lib/game/logic/pocket_physics.dart`)**:
   - Fixed-timestep (`60 Hz`, 4 sub-steps) physics with continuous collision detection (`isBullet = true`) on the striker and nonlinear shot power curve (`1.65`).
   - Geometric circular area overlap calculation requires at least **60%** (`pocketMinEnterFraction = 0.60`) of a coin or striker inside a pocket pit before it drops, allowing fast rim skims (`60%–78%` above `8.5` m/s moving outward) instead of false rim captures.
@@ -23,7 +29,7 @@ A responsive, single-board Android Carrom game built with **Flutter**, **Flame**
   - Visual countdown warning at `10 s` (orange) and critical pulse + light haptic ticks under `5 s`; cancels active aim cleanly on timeout.
   - Adaptive square board (`BoardLayoutMetrics`) inside `SafeArea` tested from compact phones (`360x640`) to tablets (`600x1024`).
 - **Home, Leaderboard, Rules, Settings & Progression**:
-  - Stylized dark wood Home screen with animated Logo 1 crest, player setup modal, local Leaderboard, card-based How to Play / Rules screen synced directly from `GameConstants`, persistent `shared_preferences` Settings (Sound, Vibration, Turn Timer, Aim Guide, Shot Sensitivity), Pause Menu (Android back button opens pause during matches), and win-milestone profile trophies (`Starter`, `Stage 1`–`Stage 7`) with unlockable avatar frames, board themes, and striker skins.
+  - Stylized dark wood Home screen with animated Logo 1 crest, **Resume Saved Match** banner, player setup modal (Ruleset, Format, CPU Difficulty, P2 color swatch), Practice Drills hub, local Leaderboard with **Head-to-Head Rivalries**, card-based How to Play / Rules screen synced directly from `GameConstants`, persistent `shared_preferences` Settings, Pause Menu, and win-milestone profile trophies (`Starter`, `Stage 1`–`Stage 7`).
 
 ---
 
@@ -197,13 +203,15 @@ flutter test
 
 | Test File | Coverage |
 | --- | --- |
-| [test/rules_engine_test.dart](test/rules_engine_test.dart) | Rack generation, scoring, Queen cover/return, fouls, last-coin rule, timeout x3, game over & draw |
+| [test/rules_engine_test.dart](test/rules_engine_test.dart) | Rack generation, Freestyle & Classic B&W scoring, Best-of-3 series, Queen rules, fouls, `GameState` & `SavedMatchSnapshot` JSON |
 | [test/rules_test.dart](test/rules_test.dart) | `ScoreManager` bounds and constants alignment |
 | [test/physics_test.dart](test/physics_test.dart) | Forge2D collisions, damping, and 60% pocket overlap geometry (`PocketPhysics`) |
-| [test/computer_player_test.dart](test/computer_player_test.dart) | `ComputerShotSolver` tactical shot selection and obstructed-lane handling |
+| [test/computer_player_test.dart](test/computer_player_test.dart) | `ComputerShotSolver` tactical shots & Easy/Medium/Pro difficulty tiers |
+| [test/aim_optics_test.dart](test/aim_optics_test.dart) | Swept-circle coin deflection and mirror cushion reflection math (`AimOptics`) |
+| [test/challenges_test.dart](test/challenges_test.dart) | Practice Drills geometry bounds, star evaluation, and Head-to-Head `RivalRecord` persistence |
 | [test/team_mode_test.dart](test/team_mode_test.dart) | 2v2 seat sequence (`A1 -> B1 -> A2 -> B2`), extra turns, and validation |
-| [test/game_flow_test.dart](test/game_flow_test.dart) | End-to-end turn flow, rematch color/breaker swap, and timer integration |
-| [test/widget_test.dart](test/widget_test.dart) | Home screen, HUD, menus, and multi-resolution layout overflow checks |
+| [test/game_flow_test.dart](test/game_flow_test.dart) | End-to-end turn flow, drop FX, Striker Rail sync, Drill hints, and Resume persistence |
+| [test/widget_test.dart](test/widget_test.dart) | Home, Resume, Drills, Leaderboard Rivalries, Result breakdown & multi-resolution layout checks |
 
 ---
 
@@ -214,23 +222,24 @@ carrom_game/
 ├── android/                        # Kotlin/Gradle Android host (minSdk 24, JDK 17)
 │   └── app/build.gradle.kts        # Signing config & release fallback
 ├── assets/
-│   ├── audio/                      # Collision, pocket, and win WAV SFX
+│   ├── audio/                      # Collision, pocket drop, foul, Queen cover & win WAV SFX
 │   └── images/                     # App logo + unlockable trophy artwork
 ├── design/home/                    # Home UI design mockups (home_FINAL.png)
 ├── lib/
 │   ├── core/
+│   │   ├── challenges.dart         # Curated 6-drill solo practice catalog & star evaluator
 │   │   ├── constants.dart          # Ratios, physics, rules, timer & trophy milestones
 │   │   ├── layout.dart             # Responsive SafeArea board & HUD geometry
-│   │   ├── profile_trophies.dart   # Extensible trophy stage catalog
-│   │   ├── settings.dart           # Riverpod + shared_preferences state
+│   │   ├── profile_trophies.dart   # Trophy stage catalog, swatches & RivalRecord models
+│   │   ├── settings.dart           # Riverpod + shared_preferences state & match resume
 │   │   └── theme.dart              # Wood, brass, coin & HUD color palette
 │   ├── game/
 │   │   ├── carrom_game.dart        # Flame/Forge2D world, input, timer & audio wiring
-│   │   ├── components/             # Board, Coin, Pocket, Striker, AimIndicator
-│   │   └── logic/                  # rules_engine.dart, pocket_physics.dart,
+│   │   ├── components/             # Board, Coin, Pocket, Striker, AimIndicator, PocketDrop
+│   │   └── logic/                  # rules_engine.dart, pocket_physics.dart, aim_optics.dart,
 │   │                               # computer_player.dart, turn_manager.dart, score_manager.dart
-│   ├── ui/                         # Home, Game, HUD, Leaderboard, Profile, Rules,
-│   │   └── widgets/                # Settings, PauseMenu, ResultDialog & custom buttons
+│   ├── ui/                         # Home, Game, HUD, Challenges, Leaderboard, Profile,
+│   │   └── widgets/                # Rules, Settings, PauseMenu, ResultDialog & custom buttons
 │   ├── app.dart
 │   └── main.dart
 ├── test/                           # Rules, physics, AI solver, team & widget tests

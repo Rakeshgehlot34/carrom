@@ -19,6 +19,7 @@ import 'package:carrom_game/game/components/coin.dart';
 import 'package:carrom_game/game/components/pocket.dart';
 import 'package:carrom_game/game/components/pocket_drop.dart';
 import 'package:carrom_game/game/components/striker.dart';
+import 'package:carrom_game/game/logic/aim_optics.dart';
 import 'package:carrom_game/game/logic/computer_player.dart';
 import 'package:carrom_game/game/logic/rules_engine.dart';
 import 'package:carrom_game/game/logic/turn_manager.dart';
@@ -108,6 +109,8 @@ class CarromGame extends Forge2DGame<CarromWorld> {
   bool _shotQueenPocketed = false;
   bool _shotStrikerPocketed = false;
   bool _shotStrikerOffBoard = false;
+  Vector2? _lastPocketPosition;
+  final List<BoardCoinSnapshot> _coinSnapshotCache = <BoardCoinSnapshot>[];
 
   TurnManager get _turnNotifier => turnManager;
   GameMatchState get _matchState => turnManager.currentState;
@@ -189,6 +192,8 @@ class CarromGame extends Forge2DGame<CarromWorld> {
       GameConstants.sfxWallHit,
       GameConstants.sfxPocketDrop,
       GameConstants.sfxWin,
+      GameConstants.sfxFoul,
+      GameConstants.sfxQueenCover,
     ];
     try {
       await FlameAudio.audioCache.loadAll(sfxFiles);
@@ -294,6 +299,8 @@ class CarromGame extends Forge2DGame<CarromWorld> {
     if (!_isWorldReady) return;
 
     _aimIndicator.hide();
+    _aimIndicator.setDrillHint(visible: false);
+    _turnNotifier.setDrillHintVisible(false);
     for (final coin in _activeCoins) {
       coin.removeFromParent();
     }
@@ -482,8 +489,8 @@ class CarromGame extends Forge2DGame<CarromWorld> {
             ) *
             (maxPull - minPull);
     final pullPos = strikerPos - dir * pullDist;
-    final rayLength =
-        _computerAimRayLength ??= _computeAimRayLength(strikerPos, dir);
+    final preview = _computeAimPreview(strikerPos, dir);
+    _computerAimRayLength ??= preview.travelDistance;
 
     _aimIndicator.updateAim(
       strikerPos: strikerPos,
@@ -491,8 +498,12 @@ class CarromGame extends Forge2DGame<CarromWorld> {
       aimDir: dir,
       normalizedPower: shownPower,
       isCanceling: false,
-      maxAimLineLength: rayLength,
+      maxAimLineLength: preview.travelDistance,
       showAimLine: _settings.showAimGuide,
+      hasDeflection: preview.hasDeflection,
+      isBankBounce: preview.isBankBounce,
+      deflectStart: Vector2(preview.deflectStartX, preview.deflectStartY),
+      deflectDir: Vector2(preview.deflectDirX, preview.deflectDirY),
     );
     _turnNotifier.updateAim(power: shownPower, isCanceling: false);
 
@@ -529,6 +540,7 @@ class CarromGame extends Forge2DGame<CarromWorld> {
         await _respawnCoinNearCenter(CoinType.queen);
       }
       if (outcome.isFoul) {
+        _playSfx(GameConstants.sfxFoul, volume: 0.78);
         _hapticHeavy();
       } else {
         _hapticMedium();
@@ -661,8 +673,25 @@ class CarromGame extends Forge2DGame<CarromWorld> {
         return;
       }
 
+      final queenCoveredNow =
+          outcome.nextQueenStatus == QueenStatus.covered &&
+          outcome.previousQueenStatus != QueenStatus.covered;
+      if (queenCoveredNow) {
+        _spawnParticleBurst(
+          _lastPocketPosition ?? Vector2.zero(),
+          AppTheme.queenGold,
+          count: 22,
+          baseRadius: 0.072,
+          lifespan: 0.52,
+          maxSpeed: 3.6,
+        );
+      }
       if (outcome.isFoul) {
+        _playSfx(GameConstants.sfxFoul, volume: 0.78);
         _hapticHeavy();
+      } else if (queenCoveredNow) {
+        _playSfx(GameConstants.sfxQueenCover, volume: 0.85);
+        _hapticLight();
       } else if (outcome.events.isNotEmpty) {
         _hapticLight();
       }
@@ -752,6 +781,9 @@ class CarromGame extends Forge2DGame<CarromWorld> {
     final valid = _isStrikerPositionValid(pos);
     _striker.placeAt(pos, valid: valid);
     _turnNotifier.setStrikerPlacementValid(valid);
+    _turnNotifier.syncStrikerNormalizedX(
+      x / GameConstants.baselineHalfLengthWorld,
+    );
   }
 
   double _findBestInitialBaselineX(double baselineY) {
@@ -934,16 +966,11 @@ class CarromGame extends Forge2DGame<CarromWorld> {
       _currentAimPower =
           math.pow(linear, GameConstants.powerCurveExponent).toDouble();
 
-      final rayLength = _computeAimRayLength(strikerPos, _currentAimDirection);
-
-      _aimIndicator.updateAim(
+      _updateAimIndicatorFromPreview(
         strikerPos: strikerPos,
         pullPos: worldPos,
         aimDir: _currentAimDirection,
-        normalizedPower: _currentAimPower,
-        isCanceling: false,
-        maxAimLineLength: rayLength,
-        showAimLine: _settings.showAimGuide,
+        power: _currentAimPower,
       );
       _turnNotifier.updateAim(power: _currentAimPower, isCanceling: false);
     }
@@ -968,17 +995,35 @@ class CarromGame extends Forge2DGame<CarromWorld> {
         math.pow(clamped, 1.0 / GameConstants.powerCurveExponent) *
             (maxPull - minPull);
     final pullPos = strikerPos - _currentAimDirection * pullDist;
-    final rayLength = _computeAimRayLength(strikerPos, _currentAimDirection);
-    _aimIndicator.updateAim(
+    _updateAimIndicatorFromPreview(
       strikerPos: strikerPos,
       pullPos: pullPos,
       aimDir: _currentAimDirection,
-      normalizedPower: clamped,
-      isCanceling: false,
-      maxAimLineLength: rayLength,
-      showAimLine: _settings.showAimGuide,
+      power: clamped,
     );
     _turnNotifier.updateAim(power: clamped, isCanceling: false);
+  }
+
+  void _updateAimIndicatorFromPreview({
+    required Vector2 strikerPos,
+    required Vector2 pullPos,
+    required Vector2 aimDir,
+    required double power,
+  }) {
+    final preview = _computeAimPreview(strikerPos, aimDir);
+    _aimIndicator.updateAim(
+      strikerPos: strikerPos,
+      pullPos: pullPos,
+      aimDir: aimDir,
+      normalizedPower: power,
+      isCanceling: false,
+      maxAimLineLength: preview.travelDistance,
+      showAimLine: _settings.showAimGuide,
+      hasDeflection: preview.hasDeflection,
+      isBankBounce: preview.isBankBounce,
+      deflectStart: Vector2(preview.deflectStartX, preview.deflectStartY),
+      deflectDir: Vector2(preview.deflectDirX, preview.deflectDirY),
+    );
   }
 
   void onBoardDragEnd() {
@@ -1010,17 +1055,81 @@ class CarromGame extends Forge2DGame<CarromWorld> {
     final valid = _isStrikerPositionValid(pos);
     _striker.placeAt(pos, valid: valid);
     _turnNotifier.setStrikerPlacementValid(valid);
+    _turnNotifier.syncStrikerNormalizedX(
+      clampedX / GameConstants.baselineHalfLengthWorld,
+    );
   }
 
-  double _computeAimRayLength(Vector2 origin, Vector2 direction) {
-    const maxRay = 6.0;
-    var bestDistance = maxRay;
-    world.castRay(origin, direction * maxRay, (hit) {
-      if (hit.shape.isSensor) return -1.0;
-      bestDistance = maxRay * hit.fraction;
-      return hit.fraction;
-    });
-    return bestDistance;
+  /// Toggles a tactical dashed hint trajectory in solo Practice Drills.
+  void toggleDrillHint() {
+    if (!_isWorldReady ||
+        !_matchState.isPracticeDrill ||
+        _matchState.isGameOver) {
+      return;
+    }
+    final nextVisible = !_turnNotifier.drillHintVisibleNotifier.value;
+    if (!nextVisible) {
+      _aimIndicator.setDrillHint(visible: false);
+      _turnNotifier.setDrillHintVisible(false);
+      return;
+    }
+    _fillCoinSnapshotCache();
+    if (_coinSnapshotCache.isEmpty) return;
+    final plan = ComputerShotSolver.chooseBestShot(
+      state: _matchState.gameState,
+      coins: _coinSnapshotCache,
+      computerPlayer: PlayerId.player1,
+      difficulty: ComputerDifficulty.pro,
+    );
+    _aimIndicator.setDrillHint(
+      visible: true,
+      startPos: Vector2(plan.strikerX, _baselineYFor(PlayerId.player1)),
+      aimDir: Vector2(plan.aimDirectionX, plan.aimDirectionY),
+    );
+    _turnNotifier.setDrillHintVisible(true);
+    _hapticSelection();
+  }
+
+  /// Slides the striker from the optional UI baseline scrubber rail (`-1.0..1.0`).
+  void setStrikerNormalizedX(double normalizedX) {
+    if (!_isWorldReady ||
+        !_matchState.isInputEnabled ||
+        _isComputerTurn ||
+        _matchState.phase != TurnPhase.positioning) {
+      return;
+    }
+    final clamped = normalizedX.clamp(-1.0, 1.0);
+    _turnNotifier.markBaselineHintSeen();
+    _slideStrikerToX(
+      clamped * GameConstants.baselineHalfLengthWorld,
+      _baselineYFor(_matchState.currentPlayer),
+    );
+  }
+
+  void _fillCoinSnapshotCache() {
+    _coinSnapshotCache.clear();
+    for (final coin in _activeCoins) {
+      if (!coin.isPocketed && coin.body.isValid) {
+        _coinSnapshotCache.add(
+          BoardCoinSnapshot(
+            type: coin.coinType,
+            x: coin.body.position.x,
+            y: coin.body.position.y,
+          ),
+        );
+      }
+    }
+  }
+
+  AimRayPreview _computeAimPreview(Vector2 origin, Vector2 direction) {
+    _fillCoinSnapshotCache();
+    return AimOptics.compute(
+      originX: origin.x,
+      originY: origin.y,
+      dirX: direction.x,
+      dirY: direction.y,
+      coins: _coinSnapshotCache,
+    );
   }
 
   void _fireStriker() {
@@ -1037,9 +1146,23 @@ class CarromGame extends Forge2DGame<CarromWorld> {
     _shotStrikerPocketed = false;
     _shotStrikerOffBoard = false;
 
+    if (_currentAimPower >= 0.75) {
+      _spawnParticleBurst(
+        _striker.body.position.clone() -
+            _currentAimDirection * (GameConstants.strikerRadiusWorld * 0.8),
+        AppTheme.queenGold,
+        count: 10,
+        baseRadius: 0.048,
+        lifespan: 0.28,
+        maxSpeed: 2.2,
+      );
+    }
+
     if (!_isComputerTurn) {
       _turnNotifier.markBaselineHintSeen();
     }
+    _aimIndicator.setDrillHint(visible: false);
+    _turnNotifier.setDrillHintVisible(false);
     _turnNotifier.beginShot();
     _striker.shoot(velocity);
 
@@ -1100,7 +1223,8 @@ class CarromGame extends Forge2DGame<CarromWorld> {
       ),
     );
 
-    _spawnPocketBurst(pocketPosition, coin.burstColor);
+    _lastPocketPosition = pocketPosition.clone();
+    _spawnParticleBurst(pocketPosition, coin.burstColor);
     _playSfx(GameConstants.sfxPocketDrop, volume: 0.85);
     _hapticMedium();
 
@@ -1136,25 +1260,32 @@ class CarromGame extends Forge2DGame<CarromWorld> {
       ),
     );
 
-    _spawnPocketBurst(pocketPosition, AppTheme.strikerRim);
+    _spawnParticleBurst(pocketPosition, AppTheme.strikerRim);
     _playSfx(GameConstants.sfxPocketDrop, volume: 0.85);
     _hapticMedium();
 
     _shotStrikerPocketed = true;
   }
 
-  void _spawnPocketBurst(Vector2 position, Color color) {
+  void _spawnParticleBurst(
+    Vector2 position,
+    Color color, {
+    int count = 14,
+    double baseRadius = 0.055,
+    double lifespan = 0.36,
+    double maxSpeed = 3.3,
+  }) {
     final particle = Particle.generate(
-      count: 14,
-      lifespan: 0.36,
+      count: count,
+      lifespan: lifespan,
       generator: (index) {
-        final angle = (2 * math.pi * index) / 14 + (_rng.nextDouble() - 0.5) * 0.25;
-        final speed = 1.4 + _rng.nextDouble() * 1.9;
+        final angle = (2 * math.pi * index) / count + (_rng.nextDouble() - 0.5) * 0.25;
+        final speed = 1.2 + _rng.nextDouble() * (maxSpeed - 1.2);
         return AcceleratedParticle(
           acceleration: Vector2.zero(),
           speed: Vector2(math.cos(angle) * speed, math.sin(angle) * speed),
           child: CircleParticle(
-            radius: 0.055 + _rng.nextDouble() * 0.035,
+            radius: baseRadius + _rng.nextDouble() * 0.032,
             paint: Paint()..color = color.withValues(alpha: 0.9),
           ),
         );

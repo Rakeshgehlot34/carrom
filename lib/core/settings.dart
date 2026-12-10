@@ -50,6 +50,7 @@ class GameSettings {
     this.selectedBoardThemeId = BoardThemes.defaultId,
     this.selectedStrikerSkinId = StrikerSkins.defaultId,
     this.matchHistory = const [],
+    this.rivalRecords = const [],
     this.challengeStars = const {},
     this.savedMatchJson,
   });
@@ -95,6 +96,7 @@ class GameSettings {
   final String selectedBoardThemeId;
   final String selectedStrikerSkinId;
   final List<MatchHistoryEntry> matchHistory;
+  final List<RivalRecord> rivalRecords;
   final Map<String, int> challengeStars;
   final String? savedMatchJson;
 
@@ -198,6 +200,7 @@ class GameSettings {
     String? selectedBoardThemeId,
     String? selectedStrikerSkinId,
     List<MatchHistoryEntry>? matchHistory,
+    List<RivalRecord>? rivalRecords,
     Map<String, int>? challengeStars,
     String? savedMatchJson,
     bool clearSavedMatch = false,
@@ -252,6 +255,7 @@ class GameSettings {
       selectedStrikerSkinId:
           selectedStrikerSkinId ?? this.selectedStrikerSkinId,
       matchHistory: List.unmodifiable(matchHistory ?? this.matchHistory),
+      rivalRecords: List.unmodifiable(rivalRecords ?? this.rivalRecords),
       challengeStars: Map.unmodifiable(challengeStars ?? this.challengeStars),
       savedMatchJson:
           clearSavedMatch ? null : (savedMatchJson ?? this.savedMatchJson),
@@ -298,6 +302,7 @@ class SettingsNotifier extends Notifier<GameSettings> {
   static const _kBoardThemeId = 'carrom_profile_selected_board_theme_id';
   static const _kStrikerSkinId = 'carrom_profile_selected_striker_skin_id';
   static const _kMatchHistory = 'carrom_profile_match_history';
+  static const _kRivalRecords = 'carrom_profile_rival_records';
   static const _kCompactEdgeAimAssist = 'carrom_compact_edge_aim_assist';
   static const _kHasSeenBaselineHint = 'carrom_has_seen_baseline_hint';
   static const _kCpuDifficulty = 'carrom_preferred_cpu_difficulty';
@@ -446,9 +451,27 @@ class SettingsNotifier extends Notifier<GameSettings> {
       selectedBoardThemeId: validBoardId,
       selectedStrikerSkinId: validStrikerId,
       matchHistory: history,
+      rivalRecords: _decodeRivalRecords(prefs.getString(_kRivalRecords)),
       challengeStars: _decodeChallengeStars(prefs.getString(_kChallengeStars)),
       savedMatchJson: prefs.getString(_kSavedMatch),
     );
+  }
+
+  List<RivalRecord> _decodeRivalRecords(String? rawJson) {
+    if (rawJson == null || rawJson.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! List) return const [];
+      final records = <RivalRecord>[];
+      for (final item in decoded) {
+        final r = RivalRecord.fromJson(item);
+        if (r != null) records.add(r);
+        if (records.length >= 12) break;
+      }
+      return List.unmodifiable(records);
+    } catch (_) {
+      return const [];
+    }
   }
 
   Map<String, int> _decodeChallengeStars(String? rawJson) {
@@ -529,6 +552,10 @@ class SettingsNotifier extends Notifier<GameSettings> {
       await prefs.setString(
         _kMatchHistory,
         jsonEncode([for (final e in next.matchHistory) e.toJson()]),
+      );
+      await prefs.setString(
+        _kRivalRecords,
+        jsonEncode([for (final r in next.rivalRecords) r.toJson()]),
       );
       await prefs.setBool(_kCompactEdgeAimAssist, next.compactEdgeAimAssist);
       await prefs.setBool(_kHasSeenBaselineHint, next.hasSeenBaselineHint);
@@ -720,6 +747,7 @@ class SettingsNotifier extends Notifier<GameSettings> {
     bool winnerCoveredQueen = false,
     bool winnerCleanSweep = false,
     int? player1Score,
+    String? opponentName,
     MatchHistoryEntry? historyEntry,
   }) {
     if (_isDisposed) return const [];
@@ -774,6 +802,36 @@ class SettingsNotifier extends Notifier<GameSettings> {
             ...state.matchHistory,
           ].take(GameConstants.maxMatchHistoryEntries));
 
+    final List<RivalRecord> nextRivals;
+    if (gameMode == GameMode.team) {
+      nextRivals = state.rivalRecords;
+    } else {
+      final rawOpp = gameMode == GameMode.vsComputer
+          ? GameConstants.computerPlayerName
+          : (opponentName ?? state.player2Name);
+      final cleanedOpp = GameSettings.sanitizePlayerName(
+        rawOpp,
+        GameConstants.defaultPlayer2Name,
+      );
+      final existingIdx = state.rivalRecords.indexWhere(
+        (r) => r.opponentName.toLowerCase() == cleanedOpp.toLowerCase(),
+      );
+      final old = existingIdx == -1 ? null : state.rivalRecords[existingIdx];
+      final updated = RivalRecord(
+        opponentName: cleanedOpp,
+        wins: (old?.wins ?? 0) + (!isDraw && isPlayer1Winner ? 1 : 0),
+        losses: (old?.losses ?? 0) + (!isDraw && isPlayer2Winner ? 1 : 0),
+        draws: (old?.draws ?? 0) + (isDraw ? 1 : 0),
+        lastPlayedMs: DateTime.now().millisecondsSinceEpoch,
+      );
+      final merged = <RivalRecord>[
+        updated,
+        for (var i = 0; i < state.rivalRecords.length; i++)
+          if (i != existingIdx) state.rivalRecords[i],
+      ];
+      nextRivals = List<RivalRecord>.unmodifiable(merged.take(12));
+    }
+
     final next = state.copyWith(
       matchesPlayed: state.matchesPlayed + 1,
       totalDraws: isDraw ? state.totalDraws + 1 : state.totalDraws,
@@ -795,6 +853,7 @@ class SettingsNotifier extends Notifier<GameSettings> {
       teamMatches: nextTeamMatches,
       highestMatchScore: nextHighScore,
       matchHistory: nextHistory,
+      rivalRecords: nextRivals,
     );
     _update(next);
 
@@ -828,6 +887,7 @@ class SettingsNotifier extends Notifier<GameSettings> {
         selectedBoardThemeId: state.selectedBoardThemeId,
         selectedStrikerSkinId: state.selectedStrikerSkinId,
         matchHistory: state.matchHistory,
+        rivalRecords: state.rivalRecords,
         hasSeenBaselineHint: state.hasSeenBaselineHint,
         player2AvatarColorIndex: state.player2AvatarColorIndex,
         challengeStars: state.challengeStars,
@@ -862,6 +922,7 @@ class SettingsNotifier extends Notifier<GameSettings> {
         selectedBoardThemeId: BoardThemes.defaultId,
         selectedStrikerSkinId: StrikerSkins.defaultId,
         matchHistory: const [],
+        rivalRecords: const [],
         challengeStars: const {},
       ),
     );

@@ -258,6 +258,9 @@ class TurnManager extends Notifier<GameMatchState> {
       ValueNotifier<PlayerId>(PlayerId.player1);
   final ValueNotifier<int> player1ClearedNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> player2ClearedNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<double> strikerNormalizedXNotifier =
+      ValueNotifier<double>(0.0);
+  final ValueNotifier<bool> drillHintVisibleNotifier = ValueNotifier<bool>(false);
 
   bool _isDisposed = false;
   GameSettings _cachedSettings = const GameSettings();
@@ -289,6 +292,8 @@ class TurnManager extends Notifier<GameMatchState> {
       currentPlayerNotifier.dispose();
       player1ClearedNotifier.dispose();
       player2ClearedNotifier.dispose();
+      strikerNormalizedXNotifier.dispose();
+      drillHintVisibleNotifier.dispose();
     });
     return GameMatchState();
   }
@@ -372,6 +377,22 @@ class TurnManager extends Notifier<GameMatchState> {
   void setStrikerPlacementValid(bool valid) {
     if (_inactive || state.isStrikerPlacementValid == valid) return;
     _commitState(state.copyWith(isStrikerPlacementValid: valid));
+  }
+
+  /// Syncs the normalized `[-1.0, 1.0]` baseline coordinate for HUD rail display.
+  void syncStrikerNormalizedX(double normalizedX) {
+    if (_isDisposed) return;
+    final clamped = normalizedX.clamp(-1.0, 1.0);
+    if ((clamped - strikerNormalizedXNotifier.value).abs() >= 0.002) {
+      strikerNormalizedXNotifier.value = clamped;
+    }
+  }
+
+  void setDrillHintVisible(bool visible) {
+    if (_isDisposed) return;
+    if (drillHintVisibleNotifier.value != visible) {
+      drillHintVisibleNotifier.value = visible;
+    }
   }
 
   void updateAim({required double power, required bool isCanceling}) {
@@ -555,6 +576,7 @@ class TurnManager extends Notifier<GameMatchState> {
             winnerCoveredQueen: winnerCoveredQueen,
             winnerCleanSweep: winnerCleanSweep,
             player1Score: result.player1Score,
+            opponentName: p2Name,
             historyEntry: historyEntry,
           );
       ref.read(settingsProvider.notifier).clearSavedMatchSnapshot();

@@ -18,6 +18,13 @@ class AimIndicator extends Component {
   final Vector2 _pullPos = Vector2.zero();
   final Vector2 _aimDir = Vector2(0, -1);
   double _rayLength = 0.0;
+  bool _hasDeflection = false;
+  bool _isBankBounce = false;
+  final Vector2 _deflectStart = Vector2.zero();
+  final Vector2 _deflectDir = Vector2(0, -1);
+  bool _showDrillHint = false;
+  final Vector2 _hintStart = Vector2.zero();
+  final Vector2 _hintDir = Vector2(0, -1);
   Rect _meterRect = Rect.zero;
 
   late final Paint _dotPaint;
@@ -28,6 +35,8 @@ class AimIndicator extends Component {
   late final Paint _powerArcPaint;
   late final Paint _cancelRingPaint;
   late final Paint _ghostRingPaint;
+  late final Paint _deflectDotPaint;
+  late final Paint _hintPaint;
 
   @override
   Future<void> onLoad() async {
@@ -59,7 +68,26 @@ class AimIndicator extends Component {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.025
       ..color = const Color(0x88FFFFFF);
+    _deflectDotPaint = Paint()..color = AppTheme.queenGold.withValues(alpha: 0.72);
+    _hintPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.036
+      ..strokeCap = StrokeCap.round
+      ..color = AppTheme.strikerRim.withValues(alpha: 0.72);
     await super.onLoad();
+  }
+
+  /// Displays or hides a static blueprint drill-hint trajectory on the board.
+  void setDrillHint({
+    required bool visible,
+    Vector2? startPos,
+    Vector2? aimDir,
+  }) {
+    _showDrillHint = visible;
+    if (visible && startPos != null && aimDir != null) {
+      _hintStart.setFrom(startPos);
+      _hintDir.setFrom(aimDir);
+    }
   }
 
   void updateAim({
@@ -70,6 +98,10 @@ class AimIndicator extends Component {
     required bool isCanceling,
     required double maxAimLineLength,
     bool showAimLine = true,
+    bool hasDeflection = false,
+    bool isBankBounce = false,
+    Vector2? deflectStart,
+    Vector2? deflectDir,
   }) {
     _visible = true;
     _strikerPos.setFrom(strikerPos);
@@ -79,6 +111,10 @@ class AimIndicator extends Component {
     _isCanceling = isCanceling;
     _showAimLine = showAimLine;
     _rayLength = maxAimLineLength;
+    _hasDeflection = hasDeflection;
+    _isBankBounce = isBankBounce;
+    if (deflectStart != null) _deflectStart.setFrom(deflectStart);
+    if (deflectDir != null) _deflectDir.setFrom(deflectDir);
     const meterRadius = GameConstants.strikerRadiusWorld + 0.16;
     _meterRect = Rect.fromCircle(
       center: Offset(_strikerPos.x, _strikerPos.y),
@@ -94,6 +130,9 @@ class AimIndicator extends Component {
 
   @override
   void render(Canvas canvas) {
+    if (_showDrillHint) {
+      _renderDrillHint(canvas);
+    }
     if (!_visible) return;
 
     final center = Offset(_strikerPos.x, _strikerPos.y);
@@ -153,19 +192,60 @@ class AimIndicator extends Component {
         d += dotStep;
       }
 
-      // 5. Ghost target circle at end of ray if hitting a coin/wall closely.
-      if (_rayLength < 4.5 &&
-          _rayLength > GameConstants.strikerRadiusWorld + 0.3) {
+      // 5. Ghost striker impact ring + secondary deflection/cushion bounce preview.
+      if (_rayLength > GameConstants.strikerRadiusWorld * 0.4 &&
+          _rayLength < 6.5) {
         final hitCenter = Offset(
           _strikerPos.x + _aimDir.x * _rayLength,
           _strikerPos.y + _aimDir.y * _rayLength,
         );
         canvas.drawCircle(
           hitCenter,
-          GameConstants.strikerRadiusWorld * 0.65,
+          GameConstants.strikerRadiusWorld * 0.85,
           _ghostRingPaint,
         );
+
+        if (_hasDeflection && _power > 0.08) {
+          _deflectDotPaint.color = (_isBankBounce
+                  ? AppTheme.strikerRim
+                  : AppTheme.queenGold)
+              .withValues(alpha: 0.72);
+          final previewLen = _isBankBounce ? 1.15 : 0.95;
+          var dStep = _isBankBounce ? 0.22 : GameConstants.coinRadiusWorld + 0.14;
+          while (dStep < previewLen) {
+            final t = dStep / previewLen;
+            final px = _deflectStart.x + _deflectDir.x * dStep;
+            final py = _deflectStart.y + _deflectDir.y * dStep;
+            canvas.drawCircle(
+              Offset(px, py),
+              0.042 * (1.0 - t * 0.35),
+              _deflectDotPaint,
+            );
+            dStep += 0.22;
+          }
+        }
       }
+    }
+  }
+
+  void _renderDrillHint(Canvas canvas) {
+    canvas.drawCircle(
+      Offset(_hintStart.x, _hintStart.y),
+      GameConstants.strikerRadiusWorld * 1.05,
+      _hintPaint,
+    );
+    var d = GameConstants.strikerRadiusWorld + 0.15;
+    while (d < 3.4) {
+      final segEnd = math.min(d + 0.16, 3.4);
+      canvas.drawLine(
+        Offset(_hintStart.x + _hintDir.x * d, _hintStart.y + _hintDir.y * d),
+        Offset(
+          _hintStart.x + _hintDir.x * segEnd,
+          _hintStart.y + _hintDir.y * segEnd,
+        ),
+        _hintPaint,
+      );
+      d += 0.32;
     }
   }
 
