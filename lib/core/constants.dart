@@ -293,6 +293,12 @@ class GameConstants {
   /// Seconds allotted per shot before the turn automatically switches.
   static const double turnTimeSeconds = 30.0;
 
+  /// Largest slice of the shot clock one frame may consume.
+  ///
+  /// A resume-from-background frame can report several seconds of `dt`.
+  /// Capping the step keeps that hitch from skipping the rest of the turn.
+  static const double maxTurnTimerStepSeconds = 1.0;
+
   /// Remaining seconds threshold where the countdown ring turns orange.
   static const int lowTimeThreshold = 10;
 

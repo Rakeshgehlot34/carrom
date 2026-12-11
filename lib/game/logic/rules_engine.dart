@@ -652,12 +652,26 @@ class RulesEngine {
     if (isFoul) {
       w.recordFoul(shooter);
       w.setTimeouts(shooter, 0);
-      final penalty = w.flatFoulPenalty;
-      w.deductScore(shooter, penalty);
+      final returnedOwn = w.popLastOwnCoin(shooter, w.colorOf(shooter));
+      final String foulMessage;
+      if (returnedOwn != null) {
+        final pts = w.coinPoints(returnedOwn);
+        w.deductScore(shooter, pts);
+        w.coinsToReturn.add(returnedOwn);
+        foulMessage =
+            'FOUL! ${GameConstants.timeoutFoulAfter}rd timeout (-$pts pts, ${returnedOwn.label} returned)';
+        lastAction = 'Timeout foul -$pts pts, ${returnedOwn.label} returned';
+      } else {
+        final penalty = w.flatFoulPenalty;
+        w.deductScore(shooter, penalty);
+        foulMessage =
+            'FOUL! ${GameConstants.timeoutFoulAfter}rd timeout (-$penalty pts)';
+        lastAction =
+            'Timeout x${GameConstants.timeoutFoulAfter} foul -$penalty pts';
+      }
       banners.add(
         OutcomeBanner(
-          message:
-              'FOUL! ${GameConstants.timeoutFoulAfter}rd timeout (-$penalty pts)',
+          message: foulMessage,
           kind: BannerKind.foul,
           targetPlayer: shooter,
           isHeavyHaptic: true,
@@ -679,8 +693,6 @@ class RulesEngine {
           targetPlayer: opponent,
         ),
       );
-      lastAction =
-          'Timeout x${GameConstants.timeoutFoulAfter} foul -$penalty pts';
     } else {
       w.setTimeouts(shooter, nextStreak);
       if (w.queenReturns) {
@@ -716,12 +728,12 @@ class RulesEngine {
     return ShotOutcome(
       player1ScoreDelta: nextState.player1Score - state.player1Score,
       player2ScoreDelta: nextState.player2Score - state.player2Score,
-      coinsToReturn: const [],
+      coinsToReturn: w.coinsToReturn,
       queenReturns: w.queenReturns,
       previousQueenStatus: state.queenStatus,
       nextQueenStatus: nextState.queenStatus,
       nextQueenOwner: nextState.queenOwner,
-      nextPlayer: opponent,
+      nextPlayer: nextPlayer,
       isExtraTurn: false,
       isFoul: isFoul,
       events: banners.map((b) => b.message).toList(),
@@ -1267,6 +1279,9 @@ class _WorkingMatchState {
 
   int memberIndexOf(PlayerId player) =>
       player == PlayerId.player1 ? p1MemberIndex : p2MemberIndex;
+
+  CoinType colorOf(PlayerId player) =>
+      player == PlayerId.player1 ? player1Color : player2Color;
 
   void advanceTeamMember(PlayerId player) {
     if (player == PlayerId.player1) {

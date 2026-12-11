@@ -79,7 +79,8 @@ class TurnTimer {
       );
     }
 
-    _remaining = math.max(0.0, _remaining - dt);
+    final step = math.min(dt, GameConstants.maxTurnTimerStepSeconds);
+    _remaining = math.max(0.0, _remaining - step);
     final nextWhole = _remaining <= 0.0 ? 0 : _remaining.ceil();
     final changed = nextWhole != timeLeft.value;
     if (changed) {
@@ -535,8 +536,15 @@ class TurnManager extends Notifier<GameMatchState> {
     final p2Fouled = state.player2FouledInMatch ||
         (outcome.isFoul && report.shooter == PlayerId.player2);
 
+    final nextSeries = outcome.gameOver != null
+        ? state.series.advanceAfterRound(outcome.gameOver!)
+        : state.series;
+    final recordCareer = !wasGameOver &&
+        outcome.gameOver != null &&
+        (!nextSeries.isSeries || nextSeries.isSeriesOver);
+
     List<ProfileTrophy> unlocked = state.newlyUnlockedTrophies;
-    if (!wasGameOver && outcome.gameOver != null) {
+    if (recordCareer) {
       final result = outcome.gameOver!;
       final matchWinner = result.winner;
       final winnerCoveredQueen =
@@ -581,10 +589,6 @@ class TurnManager extends Notifier<GameMatchState> {
           );
       ref.read(settingsProvider.notifier).clearSavedMatchSnapshot();
     }
-
-    final nextSeries = outcome.gameOver != null
-        ? state.series.advanceAfterRound(outcome.gameOver!)
-        : state.series;
 
     final primary = outcome.banners.isNotEmpty ? outcome.banners.first : null;
     final secondary = outcome.banners.length > 1
@@ -701,10 +705,14 @@ class TurnManager extends Notifier<GameMatchState> {
     _commitState(state.copyWith(gameMode: mode));
   }
 
-  /// Starts either a Rematch (swaps colors + alternates breaker) or a clean
-  /// Match 1 restart (P1 = White, P1 breaks first).
+  /// Starts a Rematch, replays the current round, or begins a clean Match 1.
+  ///
+  /// [restartCurrentRound] keeps the series score, ruleset, colors, and breaker
+  /// and only clears the board. A full restart (both flags false) uses the
+  /// saved setup preferences and a new series.
   void resetMatch({
     bool swapColorsAndBreaker = false,
+    bool restartCurrentRound = false,
     GameMode? gameMode,
     CarromRuleset? ruleset,
     MatchFormat? matchFormat,
@@ -717,14 +725,27 @@ class TurnManager extends Notifier<GameMatchState> {
     final activeMode = gameMode ?? state.gameMode;
     final activeDifficulty =
         computerDifficulty ?? settings.preferredComputerDifficulty;
-    final freshGame = swapColorsAndBreaker
-        ? state.gameState.forRematch()
-        : GameState(ruleset: ruleset ?? settings.preferredRuleset);
-    final nextSeries = swapColorsAndBreaker
-        ? (advanceSeriesRound ? state.series.startNextRound() : state.series)
-        : MatchSeriesState(
-            format: matchFormat ?? settings.preferredMatchFormat,
-          );
+    final freshGame = restartCurrentRound
+        ? GameState(
+            currentPlayer: state.gameState.breaker,
+            breaker: state.gameState.breaker,
+            player1Color: state.gameState.player1Color,
+            player2Color: state.gameState.player2Color,
+            ruleset: state.gameState.ruleset,
+            matchNumber: state.gameState.matchNumber,
+          )
+        : swapColorsAndBreaker
+            ? state.gameState.forRematch()
+            : GameState(ruleset: ruleset ?? settings.preferredRuleset);
+    final nextSeries = restartCurrentRound
+        ? state.series
+        : swapColorsAndBreaker
+            ? (advanceSeriesRound
+                ? state.series.startNextRound()
+                : state.series)
+            : MatchSeriesState(
+                format: matchFormat ?? settings.preferredMatchFormat,
+              );
     final breakerName = freshGame.breaker == PlayerId.player1
         ? settings.player1Name
         : _effectivePlayer2Name(settings, activeMode);

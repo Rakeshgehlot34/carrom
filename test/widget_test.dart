@@ -1217,8 +1217,11 @@ void main() {
       expect(find.text('70'), findsOneWidget);
       expect(find.text('P1: 70'), findsOneWidget);
 
-      // Advance timer into critical <5s range and verify countdown display.
-      notifier.timer.tick(26.5);
+      // Advance timer into the critical <5s range one second at a time.
+      // A single frame cannot consume more than one second of the shot clock.
+      for (var i = 0; i < 26; i++) {
+        notifier.timer.tick(1);
+      }
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('4'), findsOneWidget);

@@ -127,11 +127,86 @@ void main() {
       notifier.beginShot();
       notifier.applyShotReport(ShotReport(shooter: PlayerId.player2));
 
-      // Timeout 3 for P1 -> Foul (-10 flat penalty).
+      // Timeout 3 for P1 -> Foul returns the pocketed white (-20).
       outcome = notifier.handleTurnTimeout();
       expect(outcome.isFoul, isTrue);
-      expect(container.read(player1ScoreProvider), 10);
+      expect(outcome.coinsToReturn, [CoinType.white]);
+      expect(container.read(player1ScoreProvider), 0);
       expect(container.read(currentPlayerProvider), PlayerId.player2);
+    });
+
+    test('a long frame cannot skip more than one second of the shot clock', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final timer = container.read(turnManagerProvider.notifier).timer;
+      timer.resetAndStart();
+      timer.tick(8);
+      expect(timer.timeLeft.value, 29);
+    });
+
+    test('restart keeps the Best-of-3 score and the current round setup', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(turnManagerProvider.notifier);
+      notifier.resetMatch(matchFormat: MatchFormat.bestOfThree);
+      notifier.beginShot();
+      notifier.applyShotReport(
+        ShotReport(
+          shooter: PlayerId.player1,
+          queenPocketed: true,
+          pocketedCoins: List.filled(9, CoinType.white),
+        ),
+      );
+      expect(container.read(settingsProvider).totalWins, 0);
+      expect(container.read(matchSeriesProvider).player1Wins, 1);
+
+      notifier.resetMatch(swapColorsAndBreaker: true, advanceSeriesRound: true);
+      notifier.beginShot();
+      notifier.applyShotReport(
+        ShotReport(shooter: PlayerId.player2, pocketedCoins: [CoinType.black]),
+      );
+      notifier.resetMatch(restartCurrentRound: true);
+
+      final restarted = container.read(turnManagerProvider);
+      expect(restarted.series.player1Wins, 1);
+      expect(restarted.series.roundNumber, 2);
+      expect(restarted.player1Score, 0);
+      expect(restarted.player2Score, 0);
+      expect(restarted.player1Color, CoinType.black);
+      expect(restarted.currentPlayer, PlayerId.player2);
+      expect(restarted.gameState.ruleset, CarromRuleset.freestylePoints);
+    });
+
+    test('a finished Best-of-3 series records a single career win', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(turnManagerProvider.notifier);
+      notifier.resetMatch(matchFormat: MatchFormat.bestOfThree);
+      notifier.beginShot();
+      notifier.applyShotReport(
+        ShotReport(
+          shooter: PlayerId.player1,
+          queenPocketed: true,
+          pocketedCoins: List.filled(9, CoinType.white),
+        ),
+      );
+      notifier.resetMatch(swapColorsAndBreaker: true, advanceSeriesRound: true);
+      notifier.beginShot();
+      notifier.applyShotReport(
+        ShotReport(
+          shooter: PlayerId.player1,
+          queenPocketed: true,
+          pocketedCoins: List.filled(9, CoinType.black),
+        ),
+      );
+
+      final settings = container.read(settingsProvider);
+      expect(container.read(matchSeriesProvider).isSeriesOver, isTrue);
+      expect(settings.totalWins, 1);
+      expect(settings.matchesPlayed, 1);
     });
   });
 

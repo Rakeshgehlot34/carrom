@@ -1,4 +1,4 @@
-package com.example.carrom_game
+package com.rg.carrom
 
 import io.flutter.embedding.android.FlutterActivity
 

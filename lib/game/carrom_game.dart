@@ -106,6 +106,7 @@ class CarromGame extends Forge2DGame<CarromWorld> {
 
   PlayerId _shotShooter = PlayerId.player1;
   final List<CoinType> _shotPocketedCoins = <CoinType>[];
+  final List<({CoinType type, Vector2 position})> _shotPocketSpots = [];
   bool _shotQueenPocketed = false;
   bool _shotStrikerPocketed = false;
   bool _shotStrikerOffBoard = false;
@@ -291,6 +292,7 @@ class CarromGame extends Forge2DGame<CarromWorld> {
     _isSettlingTurn = false;
     _clearComputerPlan();
     _shotPocketedCoins.clear();
+    _shotPocketSpots.clear();
     _shotQueenPocketed = false;
     _shotStrikerPocketed = false;
     _shotStrikerOffBoard = false;
@@ -320,6 +322,7 @@ class CarromGame extends Forge2DGame<CarromWorld> {
   /// Resets the board and scores for a brand new match or color-swapped rematch.
   Future<void> resetMatch({
     bool swapColorsAndBreaker = false,
+    bool restartCurrentRound = false,
     GameMode? gameMode,
     CarromRuleset? ruleset,
     MatchFormat? matchFormat,
@@ -328,6 +331,7 @@ class CarromGame extends Forge2DGame<CarromWorld> {
   }) async {
     _turnNotifier.resetMatch(
       swapColorsAndBreaker: swapColorsAndBreaker,
+      restartCurrentRound: restartCurrentRound,
       gameMode: gameMode,
       ruleset: ruleset,
       matchFormat: matchFormat,
@@ -539,6 +543,9 @@ class CarromGame extends Forge2DGame<CarromWorld> {
       if (outcome.queenReturns) {
         await _respawnCoinNearCenter(CoinType.queen);
       }
+      for (final returnedType in outcome.coinsToReturn) {
+        await _respawnCoinNearCenter(returnedType);
+      }
       if (outcome.isFoul) {
         _playSfx(GameConstants.sfxFoul, volume: 0.78);
         _hapticHeavy();
@@ -650,6 +657,7 @@ class CarromGame extends Forge2DGame<CarromWorld> {
       );
 
       final outcome = _turnNotifier.applyShotReport(report);
+      _showConfirmedPocketScores(report, outcome);
 
       // Apply Rule A7: respawn returned Queen and any returned coins cleanly.
       if (outcome.queenReturns) {
@@ -1142,6 +1150,7 @@ class CarromGame extends Forge2DGame<CarromWorld> {
     _shotElapsed = 0.0;
     _shotShooter = _matchState.currentPlayer;
     _shotPocketedCoins.clear();
+    _shotPocketSpots.clear();
     _shotQueenPocketed = false;
     _shotStrikerPocketed = false;
     _shotStrikerOffBoard = false;
@@ -1177,6 +1186,58 @@ class CarromGame extends Forge2DGame<CarromWorld> {
   // Physics Contact & Pocket Events
   // ---------------------------------------------------------------------------
 
+  /// Shows `+points` only for pocketed coins the rules engine kept.
+  void _showConfirmedPocketScores(ShotReport report, ShotOutcome outcome) {
+    final pendingReturns = List<CoinType>.from(outcome.coinsToReturn);
+    for (final off in report.coinsOffBoard) {
+      if (off != CoinType.queen) {
+        pendingReturns.remove(off);
+      }
+    }
+
+    final ruleset = outcome.nextState.ruleset;
+    final ownColor = outcome.nextState.colorOf(report.shooter);
+    for (final spot in _shotPocketSpots) {
+      if (spot.type == CoinType.queen) {
+        final covered = outcome.nextQueenStatus == QueenStatus.covered &&
+            outcome.previousQueenStatus != QueenStatus.covered;
+        if (covered && !outcome.queenReturns) {
+          world.add(
+            FloatingScorePopup(
+              pocketPosition: spot.position,
+              label: '+${outcome.nextState.queenPointsBonus}',
+              color: AppTheme.queenGold,
+              isFlippedForTopPlayer: report.shooter == PlayerId.player2,
+            ),
+          );
+        }
+        continue;
+      }
+
+      final returnIndex = pendingReturns.indexOf(spot.type);
+      if (returnIndex != -1) {
+        pendingReturns.removeAt(returnIndex);
+        continue;
+      }
+
+      final pts = RulesEngine.coinPoints(ruleset, spot.type);
+      final creditedToOpponent = ruleset == CarromRuleset.classicBlackWhite &&
+          spot.type != ownColor;
+      world.add(
+        FloatingScorePopup(
+          pocketPosition: spot.position,
+          label: creditedToOpponent ? '+$pts OPP' : '+$pts',
+          color: creditedToOpponent
+              ? AppTheme.textSecondary
+              : (spot.type == CoinType.white
+                  ? AppTheme.player1Accent
+                  : AppTheme.player2Accent),
+          isFlippedForTopPlayer: report.shooter == PlayerId.player2,
+        ),
+      );
+    }
+  }
+
   void onCoinEnteredPocket(Coin coin, Vector2 pocketPosition) {
     if (coin.isPocketed) return;
     coin.isPocketed = true;
@@ -1197,27 +1258,18 @@ class CarromGame extends Forge2DGame<CarromWorld> {
       ),
     );
 
-    final gs = _matchState.gameState;
-    final String popupLabel;
-    final Color popupColor;
-    if (coin.coinType == CoinType.queen) {
-      popupLabel = 'QUEEN!';
-      popupColor = AppTheme.queenGold;
-    } else if (gs.ruleset == CarromRuleset.classicBlackWhite &&
-        coin.coinType != gs.colorOf(_shotShooter)) {
-      popupLabel = '+${RulesEngine.coinPoints(gs.ruleset, coin.coinType)} OPP';
-      popupColor = AppTheme.textSecondary;
-    } else {
-      final pts = RulesEngine.coinPoints(gs.ruleset, coin.coinType);
-      popupLabel = '+$pts';
-      popupColor = coin.coinType == CoinType.white
-          ? AppTheme.player1Accent
-          : AppTheme.player2Accent;
-    }
+    // Point values are shown only after the rules engine keeps the coin.
+    // A last-coin return, missed queen cover, or foul can send it back.
+    final popupColor = switch (coin.coinType) {
+      CoinType.queen => AppTheme.queenGold,
+      CoinType.white => AppTheme.player1Accent,
+      CoinType.black => AppTheme.player2Accent,
+    };
+    _shotPocketSpots.add((type: coin.coinType, position: pocketPosition.clone()));
     world.add(
       FloatingScorePopup(
         pocketPosition: pocketPosition,
-        label: popupLabel,
+        label: coin.coinType.displayLabel,
         color: popupColor,
         isFlippedForTopPlayer: _shotShooter == PlayerId.player2,
       ),

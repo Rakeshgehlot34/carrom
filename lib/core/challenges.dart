@@ -168,7 +168,7 @@ class CarromChallenges {
       targetSummary: 'Sink 2 White coins in ≤ 3 shots',
       hint: 'Slide the striker left/right to straighten each corner cut.',
       maxShots: 3,
-      threeStarMaxShots: 2,
+      threeStarMaxShots: 1,
       twoStarMaxShots: 2,
       targetWhiteCount: 2,
       coins: [

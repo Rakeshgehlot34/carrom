@@ -13,6 +13,7 @@ void main() {
     test('aligns direct pocket shot along ghost-ball vector when lane is clear', () {
       final state = GameState(
         currentPlayer: PlayerId.player2,
+        ruleset: CarromRuleset.classicBlackWhite,
         player1Color: CoinType.white,
         player2Color: CoinType.black,
         remainingWhite: 1,
@@ -147,6 +148,27 @@ void main() {
       expect(plan.aimDirectionY, greaterThan(0.5));
       expect(plan.strikerX.abs(), lessThanOrEqualTo(0.95));
     });
+
+    test('freestyle aims at an open higher-value white coin', () {
+      final state = GameState(
+        currentPlayer: PlayerId.player2,
+        ruleset: CarromRuleset.freestylePoints,
+        player1Color: CoinType.white,
+        player2Color: CoinType.black,
+      );
+      final coins = [
+        const BoardCoinSnapshot(type: CoinType.white, x: 1.8, y: 1.8),
+        const BoardCoinSnapshot(type: CoinType.black, x: -2.4, y: 0.2),
+      ];
+
+      final plan = ComputerShotSolver.chooseBestShot(
+        state: state,
+        coins: coins,
+        computerPlayer: PlayerId.player2,
+      );
+
+      expect(plan.shotDescription, contains('white'));
+    });
   });
 
   group('GameMode trophy progression rules', () {
@@ -179,6 +201,16 @@ void main() {
       expect(container.read(settingsProvider).totalWins, 1);
       expect(container.read(settingsProvider).player1Wins, 1);
       expect(container.read(settingsProvider).matchesPlayed, 2);
+
+      // A 2-player loss does not unlock the profile trophies.
+      notifier.recordMatchResult(
+        isDraw: false,
+        isPlayer2Winner: true,
+        gameMode: GameMode.twoPlayer,
+      );
+      expect(container.read(settingsProvider).totalWins, 1);
+      expect(container.read(settingsProvider).player2Wins, 1);
+      expect(container.read(settingsProvider).matchesPlayed, 3);
     });
   });
 

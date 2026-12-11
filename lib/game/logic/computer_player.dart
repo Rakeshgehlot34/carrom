@@ -98,6 +98,10 @@ class ComputerShotSolver {
     return (1.0 + e) * ms / (ms + mc);
   }
 
+  /// Freestyle points: white (20) outranks black (10). Both score for the shooter.
+  static double _freestyleTargetValue(CoinType type) =>
+      type == CoinType.white ? 160.0 : 110.0;
+
   static double _computeStrikerFollowFactor() {
     const ms =
         GameConstants.strikerDensity * _strikerR * _strikerR;
@@ -170,14 +174,34 @@ class ComputerShotSolver {
       for (final q in queens) {
         targets.add(_TargetSpec(coin: q, valueBonus: 320.0));
       }
+      if (state.ruleset == CarromRuleset.freestylePoints) {
+        for (final c in oppCoins) {
+          targets.add(
+            _TargetSpec(coin: c, valueBonus: _freestyleTargetValue(c.type)),
+          );
+        }
+      }
     } else {
       if (queenOnBoard && myCoins.length >= 2) {
         for (final q in queens) {
           targets.add(_TargetSpec(coin: q, valueBonus: 175.0));
         }
       }
+      final freestyle = state.ruleset == CarromRuleset.freestylePoints;
       for (final c in myCoins) {
-        targets.add(_TargetSpec(coin: c, valueBonus: 120.0));
+        targets.add(
+          _TargetSpec(
+            coin: c,
+            valueBonus: freestyle ? _freestyleTargetValue(c.type) : 120.0,
+          ),
+        );
+      }
+      if (freestyle) {
+        for (final c in oppCoins) {
+          targets.add(
+            _TargetSpec(coin: c, valueBonus: _freestyleTargetValue(c.type)),
+          );
+        }
       }
     }
 

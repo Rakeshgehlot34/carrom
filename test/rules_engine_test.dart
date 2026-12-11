@@ -372,12 +372,40 @@ void main() {
         ShotReport(shooter: PlayerId.player2),
       ).nextState;
 
-      // Timeout 3 for P1 -> FOUL (flat penalty -10 pts) & resets streak.
+      // Timeout 3 for P1 -> FOUL returns the latest own coin and resets streak.
       final t3 = RulesEngine.resolveTimeout(state);
       expect(t3.isFoul, isTrue);
-      expect(t3.player1ScoreDelta, -GameConstants.foulFlatPenalty);
-      expect(t3.nextState.player1Score, 20);
+      expect(t3.coinsToReturn, [CoinType.white]);
+      expect(t3.player1ScoreDelta, -GameConstants.whiteCoinPoints);
+      expect(t3.nextState.player1Score, 10);
+      expect(t3.nextState.remainingWhite, 9);
+      expect(t3.nextState.player1PocketedCoins, isEmpty);
       expect(t3.nextState.player1ConsecutiveTimeouts, 0);
+      expect(t3.nextPlayer, PlayerId.player2);
+    });
+
+    test('12b. Third timeout with no own coin uses the flat penalty', () {
+      var state = GameState(
+        player1Score: 15,
+        player1PocketedCoins: [CoinType.black],
+        remainingBlack: 8,
+      );
+      state = RulesEngine.resolveTimeout(state).nextState;
+      state = RulesEngine.resolveShot(
+        state,
+        ShotReport(shooter: PlayerId.player2),
+      ).nextState;
+      state = RulesEngine.resolveTimeout(state).nextState;
+      state = RulesEngine.resolveShot(
+        state,
+        ShotReport(shooter: PlayerId.player2),
+      ).nextState;
+
+      final t3 = RulesEngine.resolveTimeout(state);
+      expect(t3.isFoul, isTrue);
+      expect(t3.coinsToReturn, isEmpty);
+      expect(t3.player1ScoreDelta, -GameConstants.foulFlatPenalty);
+      expect(t3.nextState.player1Score, 5);
       expect(t3.nextPlayer, PlayerId.player2);
     });
 

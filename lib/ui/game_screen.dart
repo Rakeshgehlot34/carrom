@@ -26,29 +26,16 @@ class GameScreen extends ConsumerStatefulWidget {
   ConsumerState<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends ConsumerState<GameScreen>
-    with WidgetsBindingObserver {
+class _GameScreenState extends ConsumerState<GameScreen> {
   late final CarromGame _game;
   bool _isPauseOpen = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _game = CarromGame(
       turnManager: ref.read(turnManagerProvider.notifier),
     );
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    _game.onAppLifecycleChanged(state);
   }
 
   Future<void> _openPauseMenu() async {
@@ -75,7 +62,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
             if (drill != null) {
               _game.startChallenge(drill);
             } else {
-              _game.resetMatch(swapColorsAndBreaker: false);
+              _game.resetMatch(restartCurrentRound: true);
             }
           },
           onQuitToHome: () {
@@ -93,6 +80,10 @@ class _GameScreenState extends ConsumerState<GameScreen>
   }
 
   void _exitToHome() {
+    final match = ref.read(turnManagerProvider);
+    if (!match.isPracticeDrill && !match.isGameOver) {
+      ref.read(turnManagerProvider.notifier).clearSavedMatch();
+    }
     _game.setPaused(false);
     final nav = Navigator.of(context);
     if (nav.canPop()) {

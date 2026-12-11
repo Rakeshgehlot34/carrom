@@ -11,6 +11,11 @@ import 'package:carrom_game/game/logic/rules_engine.dart';
 void main() {
   group('CarromChallenges catalog & geometry validation', () {
     test('all 6 drills have unique IDs, non-overlapping coins, and valid bounds', () {
+      final cornerTwin = CarromChallenges.catalog.first;
+      expect(cornerTwin.starsForShots(1), 3);
+      expect(cornerTwin.starsForShots(2), 2);
+      expect(cornerTwin.starsForShots(3), 1);
+
       expect(CarromChallenges.catalog.length, 6);
       expect(CarromChallenges.maxTotalStars, 18);
 

@@ -736,9 +736,8 @@ class SettingsNotifier extends Notifier<GameSettings> {
 
   /// Records a completed match result and returns any trophies newly unlocked.
   ///
-  /// In [GameMode.vsComputer], only Player 1 (the real user) defeating Computer
-  /// advances [totalWins] and trophy unlocks; a Computer victory still logs
-  /// [matchesPlayed].
+  /// Only a Player 1 or Team 1 win advances [totalWins] and trophy unlocks.
+  /// Opponent wins and draws still log [matchesPlayed].
   List<ProfileTrophy> recordMatchResult({
     required bool isDraw,
     bool isPlayer1Winner = false,
@@ -752,8 +751,7 @@ class SettingsNotifier extends Notifier<GameSettings> {
   }) {
     if (_isDisposed) return const [];
     final previousWins = state.totalWins;
-    final countsForTrophies = !isDraw &&
-        (gameMode == GameMode.twoPlayer || isPlayer1Winner);
+    final countsForTrophies = !isDraw && isPlayer1Winner;
     final nextWins = countsForTrophies ? previousWins + 1 : previousWins;
 
     final nextComputerWins =
